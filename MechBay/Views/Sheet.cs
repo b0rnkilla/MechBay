@@ -10,7 +10,7 @@ internal sealed class Sheet : Window
     private readonly StackPanel _content = new();
     private readonly WrapPanel _actions = new() { HorizontalAlignment = HorizontalAlignment.Right };
 
-    public Sheet(Window owner, string title, string cancel, double width = 620)
+    public Sheet(Window owner, string title, string cancel, double width = 620, string? info = null)
     {
         Owner = owner;
         Title = "MechBay – " + title;
@@ -26,7 +26,14 @@ internal sealed class Sheet : Window
         panel.Children.Add(_actions);
         panel.Children.Add(new ScrollViewer { Content = _content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Content = panel;
-        Add(new TextBlock { Text = title, FontSize = 23, FontWeight = FontWeights.SemiBold, Margin = new(0, 0, 0, 12) });
+        var heading = Add(new DockPanel { Margin = new(0, 0, 0, 12) });
+        if (info != null)
+        {
+            var detail = new TextBlock { Text = info, Style = (Style)FindResource("Muted"), Margin = new(10, 0, 0, 0) };
+            DockPanel.SetDock(detail, Dock.Right);
+            heading.Children.Add(detail);
+        }
+        heading.Children.Add(new TextBlock { Text = title, FontSize = 23, FontWeight = FontWeights.SemiBold });
         Action(cancel, () => DialogResult = false).IsCancel = true;
     }
 

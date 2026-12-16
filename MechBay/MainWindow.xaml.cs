@@ -148,16 +148,32 @@ public partial class MainWindow : Window
     private void Configure(Settings current, bool first)
     {
         var lang = new Texts(current.Language);
-        var sheet = new Sheet(this, lang[first ? "Welcome" : "Settings"], lang["Cancel"], 660);
+        var sheet = new Sheet(this, lang[first ? "Welcome" : "Settings"], lang["Cancel"], 660, $"MechBay v{App.Version}");
         var languages = sheet.Add(new ComboBox { ItemsSource = new[] { "Deutsch", "English" }, SelectedIndex = current.Language == "en" ? 1 : 0 });
         sheet.Note(lang["Intro"]);
         var folder = sheet.Add(new TextBox { Text = current.GameDirectory });
         var browse = sheet.Add(new Button { Content = lang["Choose"], Margin = new(0, 7, 0, 8), HorizontalAlignment = HorizontalAlignment.Left });
         browse.Click += (_, _) =>
         {
-            var dialog = new OpenFolderDialog { Title = lang["Start"] };
+            string root = Game.RootFromInput(folder.Text);
+            var dialog = new OpenFileDialog
+            {
+                Title = lang["Start"],
+                Filter = $"{Game.EXECUTABLE}|{Game.EXECUTABLE}",
+                InitialDirectory = Directory.Exists(root) ? root : "",
+                CheckFileExists = true
+            };
+            dialog.FileOk += (_, args) =>
+            {
+                if (Path.GetFileName(dialog.FileName).Equals(Game.EXECUTABLE, StringComparison.OrdinalIgnoreCase) &&
+                    Game.Exists(Game.RootFromInput(dialog.FileName)))
+                    return;
+
+                args.Cancel = true;
+                MessageBox.Show(sheet, lang["WrongPath"], lang["Start"], MessageBoxButton.OK, MessageBoxImage.Warning);
+            };
             if (dialog.ShowDialog(sheet) == true)
-                folder.Text = dialog.FolderName;
+                folder.Text = Game.RootFromInput(dialog.FileName);
         };
 
         bool saved = Storage.HasKey;
@@ -186,7 +202,7 @@ public partial class MainWindow : Window
         bool demo = false;
         sheet.Action(lang["Demo"], () => { demo = true; sheet.DialogResult = true; });
         var save = sheet.Action(lang["Save"], () => sheet.DialogResult = true, true);
-        void Validate() => save.IsEnabled = Game.Exists(folder.Text.Trim());
+        void Validate() => save.IsEnabled = Game.Exists(Game.RootFromInput(folder.Text));
         folder.TextChanged += (_, _) => Validate();
         Validate();
         bool accepted = sheet.ShowDialog() == true;
@@ -199,7 +215,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        string path = folder.Text.Trim();
+        string path = Game.RootFromInput(folder.Text);
         if (!demo && !Game.Exists(path))
             throw new InvalidOperationException(lang["WrongPath"]);
         if (change != null)
@@ -250,14 +266,14 @@ public partial class MainWindow : Window
             return;
 
         _vm.Message = T["Loading"];
-        var (title, groups) = await _vm.LookupAsync(mod, token);
+        var (title, groups, lastDownload) = await _vm.LookupAsync(mod, token, includeLastDownload: true);
         var versions = groups.SelectMany(g => g.Versions).Where(v => v.Category is not ("removed" or "archived")).ToList();
         if (versions.Count == 0)
             throw new InvalidOperationException(T["Unavailable"]);
 
         var picker = new Sheet(this, title, T["Cancel"], 832);
         picker.Note(T[mod == 178 ? "Extras" : "Group"]);
-        var fileList = picker.Add(new FileList(T, _vm.Downloads));
+        var fileList = picker.Add(new FileList(T, _vm.Downloads, lastDownload));
         picker.Note(T[_vm.Downloads.Available ? "DateHelp" : "HistoryUnavailable"]);
         var old = picker.Add(new CheckBox { Content = T["Old"], IsChecked = versions.Any(v => v.FileId == requested && !v.Active) });
         var locals = _vm.Rows.Select(r => r.Data.Local).OfType<LocalMod>().Where(m => !m.Workshop).ToList();

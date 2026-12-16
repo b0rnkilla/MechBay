@@ -9,6 +9,9 @@ public partial class App : Application
     private bool _owns;
     private readonly CancellationTokenSource _stop = new();
 
+    /// <summary> Gemeinsame Versionsangabe für die Einstellungen und Nexus-Anfragen. </summary>
+    internal static string Version { get; } = typeof(App).Assembly.GetName().Version!.ToString(3);
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         try { _owns = _instance.WaitOne(0); }

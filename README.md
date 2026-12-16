@@ -13,7 +13,9 @@ Die Demo enthält 14 Beispielmods und keine echten Spieldaten. Sie behält ihren
 
 ## Eigene Installation
 
-Beim Auswählen eines Spielordners erwartet MechBay `MechWarrior.exe` und `MW5Mercs\Mods`. Ohne ausdrückliche Freigabe für die aktuelle Sitzung bleibt das Spiel schreibgeschützt. MechBay liest die lokale `modlist.json`, die `mod.json` der Modordner und die dort hinterlegten Workshop-Verweise. Ordner ohne `mod.json` werden ignoriert. Workshop-Abonnements und Workshop-Ordner werden nicht verändert.
+Klicke in den Einstellungen auf **MechWarrior.exe auswählen** und wähle die Datei im Spielordner. MechBay prüft, ob der Unterordner `MW5Mercs\Mods` vorhanden ist, und übernimmt den Spielordner. Du kannst auch den Datei- oder Ordnerpfad direkt einfügen. Bestehende Pfade bleiben gültig. Oben rechts in den Einstellungen steht die MechBay-Version.
+
+Ohne ausdrückliche Freigabe für die aktuelle Sitzung bleibt das Spiel schreibgeschützt. MechBay liest die lokale `modlist.json`, die `mod.json` der Modordner und die dort hinterlegten Workshop-Verweise. Ordner ohne `mod.json` werden ignoriert. Workshop-Abonnements und Workshop-Ordner werden nicht verändert.
 
 Für den privaten Test ist je Benutzer ein [persönlicher Nexus-API-Key](https://www.nexusmods.com/users/myaccount?tab=api%20access) vorgesehen. MechBay speichert ihn mit Windows-DPAPI für das aktuelle Konto verschlüsselt unter `%LOCALAPPDATA%\MechBay\nexus.key`. Die Punkte und **API-Key gespeichert** zeigen an, dass die Schlüsseldatei vorhanden ist. Das Eingabefeld selbst bleibt leer. Du kannst einen neuen Schlüssel eingeben oder **Gespeicherten Schlüssel entfernen** wählen. Erst **Übernehmen** speichert die Änderung. Die Anwendung benötigt kein Premium-Abo. Das registrierte Nexus-SSO steht noch aus.
 
@@ -23,7 +25,9 @@ Wähle die Mod oder **Mod hinzufügen** und füge eine Nexus-URL ein. **Im Brows
 
 Mit **Dateien laden** ruft MechBay die Dateien ab und verwendet eine übergebene `file_id` als Auswahlhilfe. Prüfe Hauptdatei oder Variante, Version und lokalen Ordner. Bestätige die bereits installierte Version nur, wenn du sie kennst. Andernfalls wird die gewählte Datei vorgemerkt. Ein bloßer Vergleich der Versionsbezeichnungen wäre bei vielen Mods unzuverlässig.
 
-**Hochgeladen** zeigt das von Nexus gemeldete Upload-Datum der jeweiligen Dateiversion. **MechBay-Download** zeigt den letzten vollständigen Download dieser Version über MechBay ab Version 0.1.2. Beide Zeiten erscheinen in deiner lokalen Zeitzone. Ein Strich bedeutet, dass die Angabe fehlt. Bei Downloads im Browser und manuell ausgewählten Archiven bleibt der Zeitpunkt unbekannt. Die [Nexus-GraphQL-API](https://graphql.nexusmods.com/#definition-Mod) liefert mit `viewerDownloaded` nur den letzten Download der gesamten Mod. MechBay speichert den eigenen Verlauf separat je Spielinstallation in `downloads.json`. Er enthält nur Versions-IDs und Zeitstempel und bleibt bei einem Profilexport lokal.
+Über der Dateiliste zeigt MechBay deinen letzten Nexus-Download für die **gesamte Mod** an. Beim Öffnen der Auswahl fragt MechBay dazu das Feld `viewerDownloaded` der [Nexus-GraphQL-API](https://graphql.nexusmods.com/#definition-Mod) ab. Der Zeitpunkt bleibt im Dialog. Bei fehlender Auskunft erscheint **Kein Datum verfügbar**. Dateien mit einem späteren Upload tragen den Hinweis **Danach hochgeladen**. Der Vergleich lässt offen, ob eine Datei aus einer anderen Quelle installiert wurde.
+
+**Hochgeladen** zeigt das von Nexus gemeldete Upload-Datum der jeweiligen Dateiversion. **MechBay-Download** zeigt den letzten vollständigen Download dieser Version über MechBay ab Version 0.1.2. Alle Zeiten erscheinen in deiner lokalen Zeitzone. Ein Strich bedeutet, dass die Angabe fehlt. Downloads im Browser und manuell ausgewählte Archive erscheinen nicht im lokalen Verlauf. MechBay speichert diesen separat je Spielinstallation in `downloads.json`. Er enthält nur Versions-IDs und Zeitstempel und bleibt bei einem Profilexport lokal.
 
 Die Updateprüfung vergleicht die Reihenfolge der Dateiversionen innerhalb derselben Nexus-Dateireihe. Einträge mit unklarer Zuordnung oder fehlgeschlagener Abfrage sind gesondert gekennzeichnet. Die API von Nexus ist teilweise experimentell. Ein Update bestätigt keine Spiel- oder DLC-Kompatibilität. Bei externen Änderungen an einer verknüpften Mod die Zuordnung erneut überprüfen.
 

@@ -190,18 +190,18 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
         Downloads.Record(file, DateTimeOffset.UtcNow);
     }
 
-    public async Task<(string Title, List<History> Groups)> LookupAsync(int id, CancellationToken token)
+    public async Task<(string Title, List<History> Groups, DateTimeOffset? LastDownload)> LookupAsync(int id, CancellationToken token, bool includeLastDownload = false)
     {
         if (Config.Demo)
         {
             var groups = Demo.Catalog.Where(h => h.Latest?.ModId == id).ToList();
             if (groups.Count == 0)
                 throw new InvalidOperationException(Text["DemoOnly"]);
-            return (id == 178 ? "Ultra Visual and Weather" : "Yet Another Mechlab", groups);
+            return (id == 178 ? "Ultra Visual and Weather" : "Yet Another Mechlab", groups, includeLastDownload ? Demo.LastDownload(id) : null);
         }
         if (_key.Length == 0)
             throw new InvalidOperationException(Text["NoKey"]);
-        return await Api.LookupAsync(id, token);
+        return await Api.LookupAsync(id, token, includeLastDownload);
     }
 
     /// <summary> Bei unbekannter Ausgangsversion bleibt die Mod bis zur Bestätigung ungeprüft. </summary>
@@ -312,7 +312,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
                 continue;
             }
 
-            var (_, groups) = await LookupAsync(target.ModId, token);
+            var (_, groups, _) = await LookupAsync(target.ModId, token);
             var history = groups.Find(h => h.GroupId == target.GroupId);
             var real = history?.Versions.FirstOrDefault(v => v.VersionId == target.VersionId && v.FileId == target.FileId && v.Category is not ("removed" or "archived"));
             if (history == null || real == null)

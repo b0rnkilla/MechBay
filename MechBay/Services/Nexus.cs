@@ -10,6 +10,7 @@ internal sealed class Nexus(HttpClient client, string key)
 {
     private const string GAME = "mechwarrior5mercenaries";
     private const string API = "https://api.nexusmods.com/v3/";
+    private const string GRAPHQL = "https://api.nexusmods.com/v2/graphql";
     private static readonly HttpClient _download = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
     /// <summary> Übergibt den API-Key nur an Nexus. Der CDN-Abruf erhält ausschließlich die signierte Adresse. </summary>
@@ -72,29 +73,76 @@ internal sealed class Nexus(HttpClient client, string key)
     private async Task<JsonElement> GetAsync(string endpoint, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, API + endpoint);
+        return (await SendAsync(request, token)).GetProperty("data");
+    }
+
+    private async Task<JsonElement> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
         request.Headers.Add("Application-Name", "MechBay");
-        string version = typeof(Nexus).Assembly.GetName().Version!.ToString(3);
-        request.Headers.Add("Application-Version", version);
-        request.Headers.UserAgent.ParseAdd($"MechBay/{version}");
+        request.Headers.Add("Application-Version", App.Version);
+        request.Headers.UserAgent.ParseAdd($"MechBay/{App.Version}");
         if (key.Length > 0)
             request.Headers.Add("apikey", key);
 
         using var response = await client.SendAsync(request, token);
         response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("data");
+        return await response.Content.ReadFromJsonAsync<JsonElement>(token);
     }
 
-    /// <summary> Nur aktive Dateireihen abfragen. Die ältere Historie wird bei Bedarf separat geladen. </summary>
-    public async Task<(string Title, List<History> Groups)> LookupAsync(int mod, CancellationToken token)
+    private static DateTimeOffset? ReadDate(JsonElement item, string field) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(field, out var date) && date.ValueKind == JsonValueKind.String &&
+        date.TryGetDateTimeOffset(out var value) ? value : null;
+
+    /// <summary> Der persönliche Zeitpunkt gilt für die gesamte Mod. Eine fehlende GraphQL-Antwort darf die Dateiauswahl nicht verhindern. </summary>
+    private async Task<DateTimeOffset?> LastDownloadAsync(int gameId, int modId, CancellationToken token)
+    {
+        const string QUERY = "query ModDownload($gameId: ID!, $modId: ID!) { mod(gameId: $gameId, modId: $modId) { viewerDownloaded } }";
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        using var request = new HttpRequestMessage(HttpMethod.Post, GRAPHQL)
+        {
+            Content = JsonContent.Create(new { query = QUERY, variables = new { gameId, modId } })
+        };
+        try
+        {
+            var result = await SendAsync(request, timeout.Token);
+            if (result.ValueKind != JsonValueKind.Object || !result.TryGetProperty("data", out var data) ||
+                data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("mod", out var mod))
+                return null;
+
+            return ReadDate(mod, "viewerDownloaded");
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary> Nur die manuelle Dateiauswahl fragt parallel auch den persönlichen Nexus-Verlauf ab. </summary>
+    public async Task<(string Title, List<History> Groups, DateTimeOffset? LastDownload)> LookupAsync(int mod, CancellationToken token, bool includeLastDownload = false)
     {
         var info = await GetAsync($"games/{GAME}/mods/{mod}", token);
-        var files = await GetAsync($"mods/{Id(info.GetProperty("id").ToString())}/files", token);
+        var groups = GroupsAsync(mod, Id(info.GetProperty("id").ToString()), token);
+        var download = includeLastDownload && key.Length > 0 && info.TryGetProperty("game_id", out var game) &&
+            int.TryParse(game.ToString(), out int gameId) && gameId > 0
+            ? LastDownloadAsync(gameId, mod, token) : Task.FromResult<DateTimeOffset?>(null);
+        await Task.WhenAll(groups, download);
+        return (info.GetProperty("name").ToString(), await groups, await download);
+    }
+
+    private async Task<List<History>> GroupsAsync(int mod, string globalId, CancellationToken token)
+    {
+        var files = await GetAsync($"mods/{globalId}/files", token);
         var groups = new List<History>();
         foreach (var file in files.GetProperty("mod_files").EnumerateArray())
             if (file.GetProperty("is_active").GetBoolean())
                 groups.Add(await VersionsAsync(mod, file.GetProperty("id").ToString(), token));
 
-        return (info.GetProperty("name").ToString(), groups);
+        return groups;
     }
 
     /// <summary> Speichert keine zeitlich begrenzten Download-URLs. </summary>
@@ -107,11 +155,9 @@ internal sealed class Nexus(HttpClient client, string key)
             string Field(string name) => item.GetProperty(name).ToString();
             if (item.GetProperty("file").GetProperty("id").ToString() != group)
                 throw new InvalidDataException("Nexus file");
-            DateTimeOffset? uploaded = item.TryGetProperty("uploaded_at", out var date) && date.ValueKind == JsonValueKind.String &&
-                date.TryGetDateTimeOffset(out var value) ? value : null;
             releases.Add(new(mod, group, Id(Field("id")), int.Parse(Field("game_scoped_id")), Field("name"),
                 Field("version"), Field("category"), decimal.Parse(Field("position"), CultureInfo.InvariantCulture),
-                long.Parse(Field("size_in_bytes")), item.GetProperty("supports_mod_managers").GetBoolean(), uploaded));
+                long.Parse(Field("size_in_bytes")), item.GetProperty("supports_mod_managers").GetBoolean(), ReadDate(item, "uploaded_at")));
         }
         return new(group, DateTimeOffset.UtcNow, releases.OrderByDescending(r => r.Position).ToArray());
     }

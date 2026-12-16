@@ -81,7 +81,7 @@ public sealed class WindowTests
 
         var choices = Demo.Catalog.Skip(1).SelectMany(group => group.Versions).ToList();
         vm.Downloads.Record(choices[1], new DateTimeOffset(2026, 6, 27, 8, 10, 0, TimeSpan.Zero));
-        var list = new FileList(text, vm.Downloads);
+        var list = new FileList(text, vm.Downloads, Demo.LastDownload(178));
         list.ShowFiles(choices, choices[1]);
         Assert.Same(choices[1], list.Selected);
         var panel = new StackPanel { Margin = new(23) };
@@ -90,18 +90,29 @@ public sealed class WindowTests
         panel.Children.Add(new TextBlock { Text = text["KeyStoredHelp"], Margin = new(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(key.Forget);
         panel.Children.Add(new TextBlock { Text = text["ChooseFile"], Margin = new(0, 20, 0, 8) });
-        panel.Children.Add(list);
+        var files = new Border { Background = owner.Background, Child = list };
+        TextElement.SetForeground(files, owner.Foreground);
+        TextElement.SetFontFamily(files, owner.FontFamily);
+        files.Measure(new(770, double.PositiveInfinity));
+        int fileHeight = (int)Math.Ceiling(files.DesiredSize.Height);
+        files.Arrange(new Rect(0, 0, 770, fileHeight));
+        files.UpdateLayout();
+        Render(files, "files-" + language, 770, fileHeight);
+        panel.Children.Add(files);
         panel.Children.Add(new TextBlock { Text = text["DateHelp"], Margin = new(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap });
         var frame = new Border { Background = owner.Background, Child = panel };
         TextElement.SetForeground(frame, owner.Foreground);
         TextElement.SetFontSize(frame, owner.FontSize);
         TextElement.SetFontFamily(frame, owner.FontFamily);
-        frame.Measure(new(816, 520));
+        frame.Measure(new(816, double.PositiveInfinity));
         int height = (int)Math.Ceiling(frame.DesiredSize.Height);
         frame.Arrange(new Rect(0, 0, 816, height));
         frame.UpdateLayout();
         Render(frame, "dialogs-" + language, 816, height);
         var labels = Labels(list).ToList();
+        Assert.Contains(text["ModDownload"], labels);
+        Assert.Equal(text.FileDate(Demo.LastDownload(178)), list.LastDownload.Text);
+        Assert.Single(labels, label => label == text["UploadedLater"]);
         Assert.Contains(text["Uploaded"], labels);
         Assert.Contains(text["Downloaded"], labels);
         Assert.Contains(text.FileDate(choices[1].UploadedAt), labels);
@@ -109,6 +120,17 @@ public sealed class WindowTests
         Assert.Equal(2, labels.Count(label => label == "—"));
         list.ShowFiles([], null);
         Assert.Null(list.Selected);
+        var unknown = new FileList(text, vm.Downloads, null);
+        Assert.Equal(text["NoDownloadDate"], unknown.LastDownload.Text);
+        foreach (var other in new[] { unknown, new FileList(text, vm.Downloads, choices[0].UploadedAt) })
+        {
+            other.ShowFiles(choices, choices[0]);
+            other.Measure(new(770, 350));
+            other.Arrange(new Rect(0, 0, 770, 350));
+            other.UpdateLayout();
+            Assert.Contains(text.FileDate(choices[0].UploadedAt), Labels(other));
+            Assert.DoesNotContain(text["UploadedLater"], Labels(other));
+        }
     }
 
     private static IEnumerable<string> Labels(DependencyObject parent)
@@ -117,7 +139,10 @@ public sealed class WindowTests
         {
             var child = VisualTreeHelper.GetChild(parent, i);
             if (child is TextBlock label)
-                yield return label.Text;
+            {
+                if (label.Visibility == Visibility.Visible)
+                    yield return label.Text;
+            }
             else
                 foreach (string value in Labels(child))
                     yield return value;

@@ -7,6 +7,9 @@ namespace MechBay;
 /// <summary> Liest die MW5-Installation. Das Einlesen erzeugt keine Verzeichnisse im Spiel. </summary>
 internal static class Game
 {
+    /// <summary> Programmdatei im Stammverzeichnis der Installation. </summary>
+    public const string EXECUTABLE = "MechWarrior.exe";
+
     /// <summary> Modverzeichnis unterhalb des ausgewählten Spielstammordners. </summary>
     public static string DirectoryFor(string root) => Path.Combine(root, "MW5Mercs", "Mods");
 
@@ -23,7 +26,14 @@ internal static class Game
     }
 
     /// <summary> Prüft die Spielstruktur, ohne MW5 zu starten. </summary>
-    public static bool Exists(string root) => Path.IsPathFullyQualified(root) && Directory.Exists(DirectoryFor(root)) && File.Exists(Path.Combine(root, "MechWarrior.exe"));
+    public static bool Exists(string root) => Path.IsPathFullyQualified(root) && Directory.Exists(DirectoryFor(root)) && File.Exists(Path.Combine(root, EXECUTABLE));
+
+    /// <summary> Akzeptiert auch einen aus dem Explorer kopierten Dateipfad. Gespeichert wird weiterhin nur der Spielordner. </summary>
+    public static string RootFromInput(string input)
+    {
+        string path = input.Trim().Trim('"');
+        return Path.GetFileName(path).Equals(EXECUTABLE, StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(path) ?? "" : path;
+    }
 
     /// <summary> Nicht lesbare Mods und Zusatzwerkzeuge bleiben unangetastet. </summary>
     public static Snapshot Scan(string directory)

@@ -17,6 +17,11 @@ internal static class Demo
         new("1783", DateTimeOffset.UtcNow, [new(178,"1783","90005",90005,"Better AO","1.1","optional",1, UploadedAt: new(2022,6,12,10,39,0,TimeSpan.Zero))])
     ];
 
+    /// <summary> Beispielzeitpunkte für die Dateiauswahl ohne Zugriff auf ein Nexus-Konto. </summary>
+    public static DateTimeOffset LastDownload(int mod) => mod == 178
+        ? new(2026, 6, 27, 8, 10, 0, TimeSpan.Zero)
+        : new(2026, 8, 25, 16, 20, 0, TimeSpan.Zero);
+
     /// <summary> Erstellt einmalig eine kleine, beschreibbare Testinstallation ohne Spieldaten. </summary>
     public static string Prepare(string area)
     {

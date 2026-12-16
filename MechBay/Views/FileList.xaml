@@ -4,6 +4,10 @@
              Foreground="{StaticResource Ink}" FontSize="14">
     <Border BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="4">
         <DockPanel>
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="14,10">
+                <TextBlock Text="{Binding [ModDownload]}" Foreground="{StaticResource Soft}"/>
+                <TextBlock x:Name="LastDownload" FontWeight="SemiBold" Margin="16,0,0,0"/>
+            </StackPanel>
             <Grid DockPanel.Dock="Top" Background="{StaticResource Surface}" Height="34">
                 <Grid Margin="14,0,28,0">
                     <Grid.ColumnDefinitions>
@@ -34,7 +38,12 @@
                                 <TextBlock Style="{StaticResource Muted}" Text="{Binding Detail}"/>
                             </StackPanel>
                             <TextBlock Grid.Column="1" Text="{Binding File.Version}" Margin="0,0,10,0"/>
-                            <TextBlock Grid.Column="2" Text="{Binding Uploaded}"/>
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Uploaded}"/>
+                                <TextBlock Text="{Binding DataContext[UploadedLater], RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                           Visibility="{Binding UploadedLater, Converter={StaticResource Visible}}"
+                                           FontSize="13" Foreground="{StaticResource Amber}"/>
+                            </StackPanel>
                             <TextBlock Grid.Column="3" Text="{Binding Downloaded}"/>
                         </Grid>
                     </DataTemplate>

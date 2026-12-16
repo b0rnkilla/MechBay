@@ -50,6 +50,24 @@ public sealed class ManagerTests : IDisposable
     }
 
     [Fact]
+    public void ExecutableAndPastedPathKeepTheSameGameDirectory()
+    {
+        string game = Demo.Prepare(Path.Combine(_root, "Game With Spaces"));
+        string executable = Path.Combine(game, "MechWarrior.exe");
+        Assert.False(Game.Exists(Game.RootFromInput(executable)));
+        File.WriteAllText(executable, "");
+        var before = Tree(game);
+        Assert.Equal(game, Game.RootFromInput(executable));
+        Assert.Equal(game, Game.RootFromInput($"  \"{executable}\"  "));
+        Assert.Equal(game, Game.RootFromInput(Path.Combine(game, "MECHWARRIOR.EXE")));
+        Assert.Equal(game, Game.RootFromInput(game));
+        Assert.True(Game.Exists(Game.RootFromInput(executable)));
+        Assert.False(Game.Exists(Game.RootFromInput(Path.Combine(game, "Other.exe"))));
+        Assert.False(Game.Exists(Game.RootFromInput("MechWarrior.exe")));
+        Assert.Equal(before, Tree(game));
+    }
+
+    [Fact]
     public void NoWritesWhenOpeningGame()
     {
         string game = Demo.Prepare(_root);
@@ -202,6 +220,7 @@ public sealed class ManagerTests : IDisposable
         using var client = new HttpClient(new FakeApi());
         var api = new Nexus(client, "test");
         var result = await api.LookupAsync(178, default);
+        Assert.Null(result.LastDownload);
         var history = Assert.Single(result.Groups);
         Assert.Equal("22", history.Latest!.VersionId);
         Assert.Equal(14698, history.Latest.FileId);
@@ -209,6 +228,32 @@ public sealed class ManagerTests : IDisposable
         Assert.Equal(new DateTimeOffset(2026, 12, 6, 21, 22, 0, TimeSpan.Zero), history.Latest.UploadedAt);
         Assert.Null(history.Versions[1].UploadedAt);
         Assert.Null(history.Versions[2].UploadedAt);
+    }
+
+    [Fact]
+    public async Task ReadsLastDownloadForTheModOnlyWhenRequested()
+    {
+        using var client = new HttpClient(new FakeApi("""{"data":{"mod":{"viewerDownloaded":"2026-06-27T10:10:00+02:00"}}}"""));
+        var result = await new Nexus(client, "test").LookupAsync(178, default, includeLastDownload: true);
+        Assert.Equal(new DateTimeOffset(2026, 6, 27, 8, 10, 0, TimeSpan.Zero), result.LastDownload);
+        var history = Assert.Single(result.Groups);
+        Assert.True(history.Latest!.UploadedAt > result.LastDownload);
+        Assert.DoesNotContain("2026-06-27", JsonSerializer.Serialize(history, Storage.Options));
+    }
+
+    [Theory]
+    [InlineData("""{"data":{"mod":{"viewerDownloaded":null}}}""", HttpStatusCode.OK)]
+    [InlineData("""{"data":{"mod":{"viewerDownloaded":"unknown"}}}""", HttpStatusCode.OK)]
+    [InlineData("""{"errors":[{"message":"Unavailable"}],"data":null}""", HttpStatusCode.OK)]
+    [InlineData("invalid", HttpStatusCode.OK)]
+    [InlineData("", HttpStatusCode.Forbidden)]
+    [InlineData("", HttpStatusCode.TooManyRequests)]
+    public async Task UnavailablePersonalHistoryDoesNotBlockFileSelection(string json, HttpStatusCode status)
+    {
+        using var client = new HttpClient(new FakeApi(json, status));
+        var result = await new Nexus(client, "test").LookupAsync(178, default, includeLastDownload: true);
+        Assert.Null(result.LastDownload);
+        Assert.Equal(14698, Assert.Single(result.Groups).Latest!.FileId);
     }
 
     [Fact]
@@ -354,15 +399,29 @@ public sealed class ManagerTests : IDisposable
         }
     }
 
-    private sealed class FakeApi : HttpMessageHandler
+    private sealed class FakeApi(string? graphReply = null, HttpStatusCode graphStatus = HttpStatusCode.OK) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Assert.Equal("api.nexusmods.com", request.RequestUri!.Host);
             Assert.Equal("test", request.Headers.GetValues("apikey").Single());
+            Assert.Equal(typeof(Nexus).Assembly.GetName().Version!.ToString(3), request.Headers.GetValues("Application-Version").Single());
+            if (request.RequestUri.AbsolutePath == "/v2/graphql")
+            {
+                Assert.NotNull(graphReply);
+                Assert.Equal(HttpMethod.Post, request.Method);
+                Assert.Empty(request.RequestUri.Query);
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                Assert.Contains("viewerDownloaded", body.RootElement.GetProperty("query").GetString());
+                var ids = body.RootElement.GetProperty("variables");
+                Assert.Equal(3099, ids.GetProperty("gameId").GetInt32());
+                Assert.Equal(178, ids.GetProperty("modId").GetInt32());
+                return new HttpResponseMessage(graphStatus) { Content = new StringContent(graphReply, Encoding.UTF8, "application/json") };
+            }
+            Assert.Equal(HttpMethod.Get, request.Method);
             string json = request.RequestUri.AbsolutePath switch
             {
-                "/v3/games/mechwarrior5mercenaries/mods/178" => """{"data":{"id":"888","name":"Example"}}""",
+                "/v3/games/mechwarrior5mercenaries/mods/178" => """{"data":{"id":"888","game_id":"3099","name":"Example"}}""",
                 "/v3/mods/888/files" => """{"data":{"mod_files":[{"id":"11","is_active":true}]}}""",
                 "/v3/mod-files/11/versions" => """
                     {"data":{"versions":[
@@ -373,7 +432,7 @@ public sealed class ManagerTests : IDisposable
                     """,
                 _ => throw new InvalidDataException()
             };
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         }
     }
 
