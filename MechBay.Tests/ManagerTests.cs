@@ -197,7 +197,7 @@ public sealed class ManagerTests : IDisposable
     }
 
     [Fact]
-    public async Task ReadsNexusV3IdsAndPositions()
+    public async Task ReadsNexusV3IdsPositionsAndUploadDates()
     {
         using var client = new HttpClient(new FakeApi());
         var api = new Nexus(client, "test");
@@ -206,6 +206,72 @@ public sealed class ManagerTests : IDisposable
         Assert.Equal("22", history.Latest!.VersionId);
         Assert.Equal(14698, history.Latest.FileId);
         Assert.Contains("file_id=14698", history.Latest.Url);
+        Assert.Equal(new DateTimeOffset(2026, 12, 6, 21, 22, 0, TimeSpan.Zero), history.Latest.UploadedAt);
+        Assert.Null(history.Versions[1].UploadedAt);
+        Assert.Null(history.Versions[2].UploadedAt);
+    }
+
+    [Fact]
+    public void KeepsOnlyTheLastDownloadPerVersionOutsideProfiles()
+    {
+        var first = Demo.Catalog[0].Versions[1];
+        var second = Demo.Catalog[0].Latest! with { Version = first.Version };
+        var time = new DateTimeOffset(2026, 12, 9, 9, 15, 0, TimeSpan.Zero);
+        var vm = new MainViewModel(_root);
+        vm.Open(new Settings(Demo: true), false);
+        Assert.Null(vm.Downloads.Last(first));
+        vm.Downloads.Record(first, time);
+        vm.Downloads.Record(first, time.AddHours(1));
+        Assert.Null(vm.Downloads.Last(second));
+        vm.Downloads.Record(second, time.AddDays(1));
+        vm.Open(vm.Config, false);
+        Assert.Equal(time.AddHours(1), vm.Downloads.Last(first));
+        Assert.Equal(time.AddDays(1), vm.Downloads.Last(second));
+        Assert.Null(vm.Downloads.Last(Demo.Catalog[1].Latest!));
+        Assert.Null(new DownloadHistory(_root).Last(first));
+        var profile = Profiles.Create("Coop", vm.GameVersion, vm.Rows.Select(row => row.Data));
+        Assert.DoesNotContain("2026-12-09", JsonSerializer.Serialize(profile, Storage.Options));
+    }
+
+    [Fact]
+    public async Task MappingAndRejectedDownloadsLeaveHistoryEmpty()
+    {
+        string game = Demo.Prepare(_root);
+        File.WriteAllText(Path.Combine(game, "MechWarrior.exe"), "");
+        var vm = new MainViewModel(_root);
+        vm.Open(new Settings(GameDirectory: game), true);
+        var group = Demo.Catalog[0];
+        var file = group.Latest!;
+        vm.Bind(file, group, vm.Find("YetAnotherMechlab")!.Local, true);
+        Assert.Null(vm.Downloads.Last(file));
+        long expiry = DateTimeOffset.UtcNow.AddMinutes(2).ToUnixTimeSeconds();
+        var wrong = Nxm.Parse($"nxm://mechwarrior5mercenaries/mods/459/files/123?key=example&expires={expiry}");
+        Assert.NotNull(wrong);
+        await Assert.ThrowsAsync<InvalidDataException>(() => vm.DownloadAsync(wrong, file, Path.Combine(_root, "wrong"), default));
+        Assert.Null(vm.Downloads.Last(file));
+        Assert.False(File.Exists(Path.Combine(vm.Area, "downloads.json")));
+    }
+
+    [Fact]
+    public void DamagedDownloadHistoryIsPreserved()
+    {
+        string path = Path.Combine(_root, "downloads.json");
+        File.WriteAllText(path, "{");
+        var history = new DownloadHistory(_root);
+        Assert.False(history.Available);
+        var file = Demo.Catalog[0].Latest!;
+        history.Record(file, DateTimeOffset.UtcNow);
+        Assert.Null(history.Last(file));
+        Assert.Equal("{", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void FormatsFileTimesInLocalTimeAndHandlesMissingValues()
+    {
+        var local = new DateTimeOffset(2026, 12, 9, 9, 15, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 9, 9, 15, 0)));
+        Assert.Equal("09.12.2026 09:15", new Texts("de").FileDate(local.ToUniversalTime()));
+        Assert.Equal("2026-12-09 09:15", new Texts("en").FileDate(local.ToUniversalTime()));
+        Assert.Equal("—", new Texts("de").FileDate(null));
     }
 
     [Fact]
@@ -251,6 +317,7 @@ public sealed class ManagerTests : IDisposable
         using var installer = new Installer(vm.Mods);
         await installer.PrepareAsync(file, release, null, default);
         vm.Install(installer, vm.Find("Nexus-178-1782")!, release);
+        Assert.Null(vm.Downloads.Last(release));
         var row = vm.Find("Example")!;
         Assert.False(row.Local!.Enabled);
         Assert.Equal(7, row.Local.Order);
@@ -297,7 +364,13 @@ public sealed class ManagerTests : IDisposable
             {
                 "/v3/games/mechwarrior5mercenaries/mods/178" => """{"data":{"id":"888","name":"Example"}}""",
                 "/v3/mods/888/files" => """{"data":{"mod_files":[{"id":"11","is_active":true}]}}""",
-                "/v3/mod-files/11/versions" => """{"data":{"versions":[{"id":"22","game_scoped_id":"14698","file":{"id":"11"},"position":"2.0","category":"optional","name":"A","version":"beta","size_in_bytes":6,"supports_mod_managers":true}]}}""",
+                "/v3/mod-files/11/versions" => """
+                    {"data":{"versions":[
+                        {"id":"21","game_scoped_id":"14697","file":{"id":"11"},"position":"1.0","category":"old_version","name":"A","version":"alpha","size_in_bytes":4,"supports_mod_managers":true},
+                        {"id":"22","game_scoped_id":"14698","file":{"id":"11"},"position":"2.0","category":"optional","name":"A","version":"beta","size_in_bytes":6,"supports_mod_managers":true,"uploaded_at":"2026-12-06T22:22:00+01:00"},
+                        {"id":"20","game_scoped_id":"14696","file":{"id":"11"},"position":"0.0","category":"old_version","name":"A","version":"alpha","size_in_bytes":3,"supports_mod_managers":true,"uploaded_at":null}
+                    ]}}
+                    """,
                 _ => throw new InvalidDataException()
             };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });

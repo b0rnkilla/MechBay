@@ -160,11 +160,12 @@ public partial class MainWindow : Window
                 folder.Text = dialog.FolderName;
         };
 
-        var key = sheet.Add(new PasswordBox(), lang["Api"]);
-        sheet.Note(lang["KeyHelp"]);
+        bool saved = Storage.HasKey;
+        var key = sheet.Add(new ApiKeyField(lang, saved), lang["Api"]);
+        sheet.Note(lang[saved ? "KeyStoredHelp" : "KeyHelp"]);
         var access = sheet.Add(new Button { Content = lang["GetKey"], HorizontalAlignment = HorizontalAlignment.Left });
         access.Click += (_, _) => Guard(() => Browse("https://www.nexusmods.com/users/myaccount?tab=api%20access"));
-        var forget = sheet.Add(new CheckBox { Content = lang["Forget"], Visibility = ShowIf(File.Exists(Path.Combine(Storage.Home, "nexus.key"))) });
+        sheet.Add(key.Forget);
         var automatic = sheet.Add(new CheckBox { Content = lang["Auto"], IsChecked = current.CheckOnStartup });
         var write = sheet.Add(new CheckBox { Content = lang["Unlock"], IsChecked = !first && !current.Demo && _vm.CanWrite });
         folder.TextChanged += (_, _) => write.IsChecked = false;
@@ -188,7 +189,10 @@ public partial class MainWindow : Window
         void Validate() => save.IsEnabled = Game.Exists(folder.Text.Trim());
         folder.TextChanged += (_, _) => Validate();
         Validate();
-        if (sheet.ShowDialog() != true)
+        bool accepted = sheet.ShowDialog() == true;
+        string? change = accepted && !demo ? key.Change : null;
+        key.Input.Clear();
+        if (!accepted)
         {
             if (first)
                 Close();
@@ -198,11 +202,8 @@ public partial class MainWindow : Window
         string path = folder.Text.Trim();
         if (!demo && !Game.Exists(path))
             throw new InvalidOperationException(lang["WrongPath"]);
-        if (forget.IsChecked == true)
-            Storage.SetKey("");
-        else if (!demo && key.Password.Length > 0)
-            Storage.SetKey(key.Password.Trim());
-        key.Clear();
+        if (change != null)
+            Storage.SetKey(change);
         var config = new Settings(languages.SelectedIndex == 1 ? "en" : "de", path, automatic.IsChecked == true, demo);
         _vm.Open(config, !demo && write.IsChecked == true);
         RefreshLabels();
@@ -254,9 +255,10 @@ public partial class MainWindow : Window
         if (versions.Count == 0)
             throw new InvalidOperationException(T["Unavailable"]);
 
-        var picker = new Sheet(this, title, T["Cancel"], 710);
+        var picker = new Sheet(this, title, T["Cancel"], 832);
         picker.Note(T[mod == 178 ? "Extras" : "Group"]);
-        var files = picker.Add(new ListBox { Height = 190, DisplayMemberPath = "Label" }, T["ChooseFile"]);
+        var fileList = picker.Add(new FileList(T, _vm.Downloads));
+        picker.Note(T[_vm.Downloads.Available ? "DateHelp" : "HistoryUnavailable"]);
         var old = picker.Add(new CheckBox { Content = T["Old"], IsChecked = versions.Any(v => v.FileId == requested && !v.Active) });
         var locals = _vm.Rows.Select(r => r.Data.Local).OfType<LocalMod>().Where(m => !m.Workshop).ToList();
         var local = picker.Add(new ComboBox { ItemsSource = new[] { T["New"] }.Concat(locals.Select(l => $"{l.Name}  ·  {l.Folder}")).ToArray() }, T["Assign"]);
@@ -266,14 +268,14 @@ public partial class MainWindow : Window
         void Update()
         {
             installed.IsEnabled = local.SelectedIndex > 0;
-            confirm.IsEnabled = files.SelectedItem is Release;
+            confirm.IsEnabled = fileList.Selected != null;
             confirm.Content = T[installed.IsEnabled && installed.IsChecked == true ? "Link" : "Plan"];
         }
         local.SelectionChanged += (_, _) => { installed.IsChecked = false; Update(); };
         installed.Click += (_, _) => Update();
-        files.SelectionChanged += (_, _) =>
+        fileList.Files.SelectionChanged += (_, _) =>
         {
-            if (files.SelectedItem is not Release r)
+            if (fileList.Selected is not Release r)
                 return;
             string normalized = r.Name.Replace(" ", "").Replace("_", "");
             int suggestion = locals.FindIndex(m => current != null ? m.Folder == current.Folder :
@@ -285,16 +287,16 @@ public partial class MainWindow : Window
         void Fill()
         {
             var choices = versions.Where(v => old.IsChecked == true || v.Active).OrderBy(v => v.Category == "main" ? 0 : v.Category == "optional" ? 1 : 2).ToList();
-            files.ItemsSource = choices;
-            files.SelectedItem = choices.Find(v => v.FileId == requested) ?? choices.Find(v => v.GroupId == current?.Source?.GroupId)
+            var preferred = choices.Find(v => v.FileId == requested) ?? choices.Find(v => v.GroupId == current?.Source?.GroupId)
                 ?? choices.Find(v => current != null && v.Name.Replace(" ", "").Equals(current.Folder.Replace("_", ""), StringComparison.OrdinalIgnoreCase))
                 ?? choices.FirstOrDefault();
+            fileList.ShowFiles(choices, preferred);
             Update();
         }
         old.Click += (_, _) => Fill();
         Fill();
         _vm.Message = title;
-        if (picker.ShowDialog() != true || files.SelectedItem is not Release selected)
+        if (picker.ShowDialog() != true || fileList.Selected is not Release selected)
             return;
         _vm.Bind(selected, groups.Single(g => g.GroupId == selected.GroupId), local.SelectedIndex > 0 ? locals[local.SelectedIndex - 1] : null, installed.IsChecked == true);
         _vm.Message = T["Saved"] + " · " + selected.Name;

@@ -107,9 +107,11 @@ internal sealed class Nexus(HttpClient client, string key)
             string Field(string name) => item.GetProperty(name).ToString();
             if (item.GetProperty("file").GetProperty("id").ToString() != group)
                 throw new InvalidDataException("Nexus file");
+            DateTimeOffset? uploaded = item.TryGetProperty("uploaded_at", out var date) && date.ValueKind == JsonValueKind.String &&
+                date.TryGetDateTimeOffset(out var value) ? value : null;
             releases.Add(new(mod, group, Id(Field("id")), int.Parse(Field("game_scoped_id")), Field("name"),
                 Field("version"), Field("category"), decimal.Parse(Field("position"), CultureInfo.InvariantCulture),
-                long.Parse(Field("size_in_bytes")), item.GetProperty("supports_mod_managers").GetBoolean()));
+                long.Parse(Field("size_in_bytes")), item.GetProperty("supports_mod_managers").GetBoolean(), uploaded));
         }
         return new(group, DateTimeOffset.UtcNow, releases.OrderByDescending(r => r.Position).ToArray());
     }

@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -32,15 +34,8 @@ public sealed class WindowTests
                     visual.UpdateLayout();
                     Assert.Equal(14, window.ModList.Items.Count);
                     Assert.Equal("Update", vm.Selected?.Data.State);
-                    var target = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-                    target.Render(visual);
-                    if (Environment.GetEnvironmentVariable("MECHBAY_PREVIEW") is { } preview)
-                    {
-                        var encoder = new PngBitmapEncoder();
-                        encoder.Frames.Add(BitmapFrame.Create(target));
-                        using var stream = File.Create(Path.Combine(preview, language + ".png"));
-                        encoder.Save(stream);
-                    }
+                    Render(visual, language, w, h);
+                    CheckDialogs(vm, window, language);
                 }
                 window.Close();
                 app.Shutdown();
@@ -52,5 +47,93 @@ public sealed class WindowTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(20)));
         Assert.Null(error);
+    }
+
+    private static void CheckDialogs(MainViewModel vm, Window owner, string language)
+    {
+        var text = vm.Text;
+        var empty = new ApiKeyField(text, false);
+        Assert.Null(empty.Change);
+        Assert.Equal(Visibility.Collapsed, empty.Forget.Visibility);
+        Assert.Single(empty.Children.Cast<UIElement>());
+
+        var key = new ApiKeyField(text, true);
+        var mask = key.Children.OfType<TextBlock>().Single();
+        Assert.Equal(Visibility.Visible, mask.Visibility);
+        Assert.Contains(text["KeySaved"], mask.Text);
+        Assert.False(mask.IsHitTestVisible);
+        Assert.Empty(key.Input.Password);
+        Assert.Null(key.Change);
+        key.Input.Password = "  example  ";
+        Assert.Equal(Visibility.Collapsed, mask.Visibility);
+        Assert.Equal("example", key.Change);
+        key.Input.Password = "   ";
+        Assert.Null(key.Change);
+        key.Input.Clear();
+        key.Forget.IsChecked = true;
+        Assert.False(key.Input.IsEnabled);
+        Assert.Equal(Visibility.Collapsed, mask.Visibility);
+        Assert.Equal("", key.Change);
+        key.Forget.IsChecked = false;
+        Assert.True(key.Input.IsEnabled);
+        Assert.Equal(Visibility.Visible, mask.Visibility);
+        Assert.Null(key.Change);
+
+        var choices = Demo.Catalog.Skip(1).SelectMany(group => group.Versions).ToList();
+        vm.Downloads.Record(choices[1], new DateTimeOffset(2026, 6, 27, 8, 10, 0, TimeSpan.Zero));
+        var list = new FileList(text, vm.Downloads);
+        list.ShowFiles(choices, choices[1]);
+        Assert.Same(choices[1], list.Selected);
+        var panel = new StackPanel { Margin = new(23) };
+        panel.Children.Add(new TextBlock { Text = text["Api"], Margin = new(0, 0, 0, 8) });
+        panel.Children.Add(key);
+        panel.Children.Add(new TextBlock { Text = text["KeyStoredHelp"], Margin = new(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(key.Forget);
+        panel.Children.Add(new TextBlock { Text = text["ChooseFile"], Margin = new(0, 20, 0, 8) });
+        panel.Children.Add(list);
+        panel.Children.Add(new TextBlock { Text = text["DateHelp"], Margin = new(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap });
+        var frame = new Border { Background = owner.Background, Child = panel };
+        TextElement.SetForeground(frame, owner.Foreground);
+        TextElement.SetFontSize(frame, owner.FontSize);
+        TextElement.SetFontFamily(frame, owner.FontFamily);
+        frame.Measure(new(816, 520));
+        int height = (int)Math.Ceiling(frame.DesiredSize.Height);
+        frame.Arrange(new Rect(0, 0, 816, height));
+        frame.UpdateLayout();
+        Render(frame, "dialogs-" + language, 816, height);
+        var labels = Labels(list).ToList();
+        Assert.Contains(text["Uploaded"], labels);
+        Assert.Contains(text["Downloaded"], labels);
+        Assert.Contains(text.FileDate(choices[1].UploadedAt), labels);
+        Assert.Contains(text.FileDate(vm.Downloads.Last(choices[1])), labels);
+        Assert.Equal(2, labels.Count(label => label == "—"));
+        list.ShowFiles([], null);
+        Assert.Null(list.Selected);
+    }
+
+    private static IEnumerable<string> Labels(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is TextBlock label)
+                yield return label.Text;
+            else
+                foreach (string value in Labels(child))
+                    yield return value;
+        }
+    }
+
+    private static void Render(FrameworkElement visual, string name, int w, int h)
+    {
+        var target = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        target.Render(visual);
+        if (Environment.GetEnvironmentVariable("MECHBAY_PREVIEW") is not { } preview)
+            return;
+
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(target));
+        using var stream = File.Create(Path.Combine(preview, name + ".png"));
+        encoder.Save(stream);
     }
 }

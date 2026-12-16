@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using System.Globalization;
 using System.Text.Json;
 
 namespace MechBay;
@@ -10,6 +11,9 @@ internal sealed class Texts(string language)
 
     /// <summary> Übersetzung für die aktive Sprache. </summary>
     public string this[string key] => _strings[key][language == "en" ? 1 : 0];
+
+    /// <summary> Beide Zeitangaben der Dateiauswahl verwenden die lokale Zeitzone. </summary>
+    public string FileDate(DateTimeOffset? date) => date?.ToLocalTime().ToString(language == "en" ? "yyyy-MM-dd HH:mm" : "dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture) ?? "—";
 
     private static Dictionary<string, string[]> Load()
     {
@@ -48,6 +52,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
     private readonly HashSet<string> _failed = [];
     private Snapshot _snapshot = new("–", [], []);
     private List<Link> _links = [];
+    private DownloadHistory? _downloads;
     private string _key = "";
 
     [ObservableProperty] private Texts _text = new("de");
@@ -62,6 +67,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
 
     public Settings Config { get; private set; } = new();
     public string Area => Storage.Area(Config, _home);
+    public DownloadHistory Downloads => _downloads ??= new(Area);
     public string Mods { get; private set; } = "";
     public string GameVersion => _snapshot.GameVersion;
     public bool CanWrite { get; private set; }
@@ -130,6 +136,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
         var links = Storage.Read<List<Link>>(Path.Combine(newArea, "mods.json"), []);
         string key = config.Demo || _home != Storage.Home ? "" : Storage.ReadKey();
         Config = config;
+        _downloads = null;
         Text = new(config.Language);
         Mods = Game.DirectoryFor(root);
         CanWrite = config.Demo || allowChanges;
@@ -174,12 +181,13 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
     }
 
     /// <summary> Nur ein bestätigter Download für die ausgewählte Release-ID gelangt ins temporäre Archiv. </summary>
-    public Task DownloadAsync(Nxm ticket, Release file, string path, CancellationToken token)
+    public async Task DownloadAsync(Nxm ticket, Release file, string path, CancellationToken token)
     {
         if (Config.Demo || !CanWrite)
             throw new InvalidOperationException(Text["NoWrite"]);
         var progress = new Progress<long>(n => Message = $"{file.Name}    ·    {n / 1048576d:N1} / {file.Bytes / 1048576d:N1} MiB");
-        return Api.DownloadAsync(ticket, file, path, progress, token);
+        await Api.DownloadAsync(ticket, file, path, progress, token);
+        Downloads.Record(file, DateTimeOffset.UtcNow);
     }
 
     public async Task<(string Title, List<History> Groups)> LookupAsync(int id, CancellationToken token)

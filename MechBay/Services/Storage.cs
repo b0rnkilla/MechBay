@@ -19,6 +19,11 @@ internal static class Storage
     /// <summary> Datenverzeichnis des angemeldeten Benutzers. </summary>
     public static string Home { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MechBay");
 
+    private static string KeyPath => Path.Combine(Home, "nexus.key");
+
+    /// <summary> Für den Platzhalter genügt die Existenz der Schlüsseldatei. </summary>
+    public static bool HasKey => File.Exists(KeyPath);
+
     /// <summary> Stabile Kennung der Installation ohne Pfad im Dateinamen. </summary>
     public static string Area(Settings settings, string home) => settings.Demo
         ? Path.Combine(home, "Demo")
@@ -63,20 +68,15 @@ internal static class Storage
     }
 
     /// <summary> Schlüssel sind nur im aktuellen Windows-Benutzerkonto entschlüsselbar. </summary>
-    public static string ReadKey()
-    {
-        string path = Path.Combine(Home, "nexus.key");
-        return File.Exists(path) ? Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser)) : "";
-    }
+    public static string ReadKey() => HasKey ? Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(KeyPath), null, DataProtectionScope.CurrentUser)) : "";
 
     /// <summary> Nur nach ausdrücklicher Änderung in der Kontoverwaltung aufrufen. </summary>
     public static void SetKey(string key)
     {
         Directory.CreateDirectory(Home);
-        string path = Path.Combine(Home, "nexus.key");
         if (key.Length == 0)
-            File.Delete(path);
+            File.Delete(KeyPath);
         else
-            File.WriteAllBytes(path, ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
+            File.WriteAllBytes(KeyPath, ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
     }
 }

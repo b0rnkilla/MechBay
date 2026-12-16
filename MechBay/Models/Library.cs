@@ -5,7 +5,7 @@ internal sealed record Settings(string Language = "de", string GameDirectory = "
 
 /// <summary> Identität einer Datei innerhalb einer Nexus-Modseite. FileId ist die spielbezogene Download-ID. </summary>
 internal sealed record Release(int ModId, string GroupId, string VersionId, int FileId, string Name, string Version,
-    string Category, decimal Position, long Bytes = 0, bool SupportsManager = true)
+    string Category, decimal Position, long Bytes = 0, bool SupportsManager = true, DateTimeOffset? UploadedAt = null)
 {
     /// <summary> Downloadseite mit genau der gewählten Datei. </summary>
     public string Url => $"{Nexus.FilesPage(ModId)}&file_id={FileId}";
