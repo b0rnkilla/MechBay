@@ -1,0 +1,269 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using SharpCompress.Archives;
+using SharpCompress.Common;
+
+namespace MechBay;
+
+/// <summary> Bereitet genau einen MW5-Mod außerhalb von Mods vor. Nur bestätigte Änderungen gelangen ins Spiel. </summary>
+internal sealed class Installer : IDisposable
+{
+    private const long MAX_BYTES = 64L * 1024 * 1024 * 1024;
+    private readonly string _mods;
+    private readonly string _work;
+    private readonly string _area;
+
+    /// <summary> Temporärer Ordner auf dem Ziellaufwerk für den atomaren Verzeichniswechsel. </summary>
+    public Installer(string mods)
+    {
+        _mods = Path.GetFullPath(mods);
+        Game.CheckPath(_mods);
+        string parent = Directory.GetParent(_mods)!.FullName;
+        Game.CheckPath(parent);
+        _area = Path.Combine(parent, ".MechBay");
+        Directory.CreateDirectory(_area);
+        Game.CheckPath(_area);
+        _work = Path.Combine(_area, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_work);
+    }
+
+    /// <summary> Nur der validierte Einzelordner wird später verschoben. </summary>
+    public string Folder { get; private set; } = "";
+    /// <summary> Tatsächliche Bezeichnung des Pakets aus dem Archiv. </summary>
+    public string Name { get; private set; } = "";
+    /// <summary> Archivprüfsumme für den Profilvergleich. </summary>
+    public string Digest { get; private set; } = "";
+    /// <summary> Vorbereitete Quelldateien. </summary>
+    private string Source { get; set; } = "";
+
+    /// <summary> Extrahiert ausschließlich reguläre Dateien. Ungültige Pfade führen zum Abbruch des gesamten Vorgangs. </summary>
+    public async Task PrepareAsync(string archive, Release? expected, string? digest, CancellationToken token)
+    {
+        using var input = File.OpenRead(archive);
+        if (expected is { Bytes: > 0 } && input.Length != expected.Bytes)
+            throw new InvalidDataException("Archive size");
+        Digest = Convert.ToHexString(await SHA256.HashDataAsync(input, token));
+        if (digest != null && !string.Equals(digest, Digest, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("SHA-256");
+        input.Position = 0;
+        using var package = ArchiveFactory.OpenArchive(input);
+
+        long available = Math.Min(MAX_BYTES, new DriveInfo(Path.GetPathRoot(_work)!).AvailableFreeSpace - 64 * 1024 * 1024);
+        int count = 0;
+        byte[] buffer = new byte[128 * 1024];
+        if (package.IsSolid || package.Type == ArchiveType.SevenZip)
+        {
+            using var reader = package.ExtractAllEntries();
+            while (reader.MoveToNextEntry())
+                await ExtractAsync(reader.Entry, () => reader.OpenEntryStream());
+        }
+        else
+        {
+            foreach (var item in package.Entries)
+                await ExtractAsync(item, item.OpenEntryStream);
+        }
+
+        async Task ExtractAsync(IEntry entry, Func<Stream> open)
+        {
+            token.ThrowIfCancellationRequested();
+            string key = (entry.Key ?? "").Replace('/', '\\');
+            if (entry.IsDirectory)
+                key = key.TrimEnd('\\');
+            if (++count > 50000 || entry.LinkTarget != null || entry.IsEncrypted || key.Split('\\').Any(segment => !Game.ValidName(segment)))
+                throw new InvalidDataException("Archive path");
+            if (entry.IsDirectory)
+                return;
+
+            string output = Path.GetFullPath(Path.Combine(_work, key));
+            if (!output.StartsWith(_work + "\\", StringComparison.OrdinalIgnoreCase) || entry.Size > available ||
+                Path.GetExtension(output).ToLowerInvariant() is ".exe" or ".dll" or ".bat" or ".cmd" or ".ps1" or ".lnk" or ".com" or ".msi" or ".vbs" or ".scr" or ".url")
+                throw new InvalidDataException(key);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+            using var source = open();
+            using var file = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            int read;
+            while ((read = await source.ReadAsync(buffer, token)) > 0)
+            {
+                available -= read;
+                if (available < 0)
+                    throw new InvalidDataException("Archive size");
+                await file.WriteAsync(buffer.AsMemory(0, read), token);
+            }
+        }
+
+        string[] manifests = Directory.GetFiles(_work, "mod.json", SearchOption.AllDirectories);
+        if (manifests.Length != 1)
+            throw new InvalidDataException("mod.json");
+        Source = Path.GetDirectoryName(manifests[0])!;
+        Folder = Path.GetFileName(Source);
+        string relative = Path.GetRelativePath(_work, Source);
+        if (!Game.ValidName(Folder) || relative == "." || Folder.Equals("Mods", StringComparison.OrdinalIgnoreCase) ||
+            (relative.Contains('\\') && !relative.StartsWith(@"MW5Mercs\Mods\", StringComparison.OrdinalIgnoreCase) && !relative.StartsWith(@"Mods\", StringComparison.OrdinalIgnoreCase)) ||
+            Directory.GetFiles(_work, "*", SearchOption.AllDirectories).Any(f => !f.StartsWith(Source + "\\", StringComparison.OrdinalIgnoreCase)) ||
+            !Directory.Exists(Path.Combine(Source, "Paks")) || !Directory.EnumerateFiles(Path.Combine(Source, "Paks"), "*.pak", SearchOption.AllDirectories).Any())
+            throw new InvalidDataException("MW5 / Paks");
+        Name = Storage.Object(manifests[0])["displayName"]?.ToString() ?? throw new InvalidDataException("displayName");
+    }
+
+    /// <summary> Prüft bei jedem Schreibvorgang nochmals, ob MW5 oder der Load Order Configurator läuft. </summary>
+    private static void EnsureClosed()
+    {
+        foreach (string process in new[] { "MechWarrior", "MechWarrior-Win64-Shipping", "MW5-LoadOrderConfigurator" })
+        {
+            var processes = Process.GetProcessesByName(process);
+            foreach (var item in processes)
+                item.Dispose();
+            if (processes.Length > 0)
+                throw new IOException(process);
+        }
+    }
+
+    private static void PreserveConfig(string old, string target)
+    {
+        if (!Directory.Exists(old))
+            return;
+        Game.CheckPath(old);
+        Directory.CreateDirectory(target);
+        foreach (string file in Directory.EnumerateFiles(old))
+        {
+            Game.CheckPath(file);
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
+        }
+        foreach (string directory in Directory.EnumerateDirectories(old))
+            PreserveConfig(directory, Path.Combine(target, Path.GetFileName(directory)));
+    }
+
+    /// <summary> Sichert alle betroffenen JSON-Dateien vor der ersten Änderung. Workshop-Ordner bleiben unverändert. </summary>
+    public string Apply(IEnumerable<LocalMod> changes)
+    {
+        EnsureClosed();
+        string list = Path.Combine(_mods, "modlist.json");
+        Game.CheckPath(list);
+        var doc = Storage.Object(list);
+        var statuses = doc["modStatus"]!.AsObject();
+        var writes = new List<(string Path, JsonObject Value)>();
+        foreach (var item in changes)
+        {
+            if (!Game.ValidName(item.Folder))
+                throw new InvalidDataException();
+            if (!item.Workshop)
+            {
+                string path = Path.Combine(_mods, item.Folder);
+                Game.CheckPath(path);
+                string config = Path.Combine(path, "mod.json");
+                Game.CheckPath(config);
+                var meta = Storage.Object(config);
+                meta["locOriginalLoadOrder"] ??= meta["defaultLoadOrder"]?.DeepClone();
+                meta["defaultLoadOrder"] = item.Order;
+                writes.Add((config, meta));
+            }
+            var status = (statuses[item.Folder] ??= new JsonObject()).AsObject();
+            status["bEnabled"] = item.Enabled;
+            status["defaultLoadOrder"] = item.Order;
+        }
+        writes.Add((list, doc));
+        string backup = Path.Combine(_area, $"Order-{Guid.NewGuid():N}");
+        string Saved(string path) => Path.Combine(backup, Path.GetRelativePath(_mods, path));
+        foreach (var (file, _) in writes)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Saved(file))!);
+            File.Copy(file, Saved(file));
+        }
+        int done = 0;
+        try
+        {
+            foreach (var (file, json) in writes)
+            {
+                Storage.Write(file, json, false);
+                done++;
+            }
+        }
+        catch
+        {
+            foreach (var (file, _) in writes.Take(done))
+                File.Copy(Saved(file), file, true);
+            throw;
+        }
+        return backup;
+    }
+
+    /// <summary> Der alte Ordner bleibt als Sicherung erhalten. Bei einem Fehler wird auch die Modliste zurückgesetzt. </summary>
+    public string Commit(LocalMod? current, Action saveLinks)
+    {
+        EnsureClosed();
+        if (Name.Length == 0 || current?.Workshop == true || (current != null && !current.Folder.Equals(Folder, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("Mod folder");
+        string destination = Path.Combine(_mods, Folder);
+        if (Directory.Exists(destination) != (current != null))
+            throw new IOException(destination);
+        string list = Path.Combine(_mods, "modlist.json");
+        string backup = Path.Combine(_area, $"Backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(backup);
+        bool hasList = File.Exists(list);
+        if (hasList)
+        {
+            Game.CheckPath(list);
+            File.Copy(list, Path.Combine(backup, "modlist.json"));
+        }
+        var doc = hasList ? Storage.Object(list) : new JsonObject();
+        string manifest = Path.Combine(Source, "mod.json");
+        var mod = Storage.Object(manifest);
+        if (current != null)
+        {
+            Game.CheckPath(destination);
+            Game.CheckPath(Path.Combine(destination, "mod.json"));
+            var prior = Storage.Object(Path.Combine(destination, "mod.json"));
+            var before = doc["modStatus"]?[Folder];
+            if (before != null && ((before["bEnabled"]?.GetValue<bool>() ?? false) != current.Enabled ||
+                (before["defaultLoadOrder"]?.GetValue<double>() ?? current.Order) != current.Order))
+                throw new IOException("modlist.json");
+            PreserveConfig(Path.Combine(destination, "Config"), Path.Combine(Source, "Config"));
+            mod["locOriginalLoadOrder"] = prior["locOriginalLoadOrder"]?.DeepClone() ?? mod["defaultLoadOrder"]?.DeepClone();
+            mod["defaultLoadOrder"] = current.Order;
+            Storage.Write(manifest, mod, false);
+        }
+        var statuses = (doc["modStatus"] ??= new JsonObject()).AsObject();
+        var status = (statuses[Folder] ??= new JsonObject()).AsObject();
+        status["bEnabled"] = current?.Enabled ?? false;
+        status["defaultLoadOrder"] = mod["defaultLoadOrder"]?.DeepClone() ?? 0;
+        var paths = new JsonArray();
+        foreach (string pak in Directory.EnumerateFiles(Path.Combine(Source, "Paks"), "*.pak", SearchOption.AllDirectories))
+            paths.Add($"../../../MW5Mercs/Mods/{Folder}/{Path.GetRelativePath(Source, pak).Replace('\\', '/')}");
+        status["cachedPakPaths"] = paths;
+        string original = Path.Combine(backup, "Original");
+        if (current != null)
+            Directory.Move(destination, original);
+
+        bool moved = false, wrote = false;
+        try
+        {
+            Directory.Move(Source, destination);
+            moved = true;
+            Storage.Write(list, doc, false);
+            wrote = true;
+            saveLinks();
+        }
+        catch
+        {
+            if (moved)
+                Directory.Move(destination, Source);
+            if (current != null)
+                Directory.Move(original, destination);
+            if (wrote && hasList)
+                File.Copy(Path.Combine(backup, "modlist.json"), list, true);
+            else if (wrote)
+                File.Delete(list);
+            throw;
+        }
+        return backup;
+    }
+
+    /// <summary> Entfernt nur den für diesen Vorgang angelegten temporären Ordner. </summary>
+    public void Dispose()
+    {
+        if (Directory.Exists(_work))
+            Directory.Delete(_work, true);
+    }
+}

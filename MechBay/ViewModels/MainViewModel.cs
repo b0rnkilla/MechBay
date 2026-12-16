@@ -1,0 +1,328 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using System.Text.Json;
+
+namespace MechBay;
+
+/// <summary> Beschriftungen beider Sprachen werden gemeinsam geladen. </summary>
+internal sealed class Texts(string language)
+{
+    private static readonly Dictionary<string, string[]> _strings = Load();
+
+    /// <summary> Übersetzung für die aktive Sprache. </summary>
+    public string this[string key] => _strings[key][language == "en" ? 1 : 0];
+
+    private static Dictionary<string, string[]> Load()
+    {
+        using var stream = typeof(Texts).Assembly.GetManifestResourceStream("MechBay.Resources.Strings.json")!;
+        return JsonSerializer.Deserialize<Dictionary<string, string[]>>(stream)!;
+    }
+}
+
+/// <summary> Darstellung einer Zeile mit getrennten lokalen und bestätigten Nexus-Versionen. </summary>
+internal sealed record Row(Entry Data, Texts Text)
+{
+    public string Label => Text[Data.State];
+    public string LocalVersion => Data.Source?.Installed?.Version ?? Data.Version;
+    public string Latest => Data.History?.Latest?.Version ?? "–";
+    public string Source => Data.Local?.Workshop == true ? "Steam Workshop" : Data.Source is { } link ? $"Nexus #{link.ModId}" : Text["Local"];
+    public string Status => Text[Data.Local == null ? "Missing" : Data.Local.Enabled ? "Enabled" : "Off"];
+    public string Color => Data.State switch
+    {
+        "Update" or "Pending" or "Verify" => "#FFAD57",
+        "Current" => "#76D8AC", "Workshop" => "#8CC8FE", "Failed" => "#FF8980", "Pinned" => "#BDACFF", _ => "#B4BECA"
+    };
+    public string Hint => Text[Data.Local?.Workshop == true ? "SteamHint" : Data.State == "Verify" ? "Uncertain" : "Notice"];
+    public string CheckDate => Data.History?.Checked.ToLocalTime().ToString("g") ?? "–";
+    public double Opacity => Data.Local?.Enabled == false ? 0.63 : 1;
+    public string Glyph => Data.Local?.Workshop == true ? "\uE753" : "\uE838";
+}
+
+/// <summary> Koordiniert Einlesen, Zuordnungen und Aktualitätsprüfung ohne automatische Installation. </summary>
+internal sealed partial class MainViewModel(string? dataRoot = null) : ObservableObject
+{
+    #region Fields
+
+    private readonly string _home = dataRoot ?? Storage.Home;
+    private static readonly HttpClient _client = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(35) };
+    private readonly Dictionary<string, History> _cache = [];
+    private readonly HashSet<string> _failed = [];
+    private Snapshot _snapshot = new("–", [], []);
+    private List<Link> _links = [];
+    private string _key = "";
+
+    [ObservableProperty] private Texts _text = new("de");
+    [ObservableProperty] private string _message = "";
+    [ObservableProperty] private Row? _selected;
+    [ObservableProperty] private bool _busy;
+    [ObservableProperty] private List<Row> _rows = [];
+
+    #endregion
+
+    #region Properties
+
+    public Settings Config { get; private set; } = new();
+    public string Area => Storage.Area(Config, _home);
+    public string Mods { get; private set; } = "";
+    public string GameVersion => _snapshot.GameVersion;
+    public bool CanWrite { get; private set; }
+    public string Account => Text[Config.Demo || _key.Length == 0 ? "Offline" : "KeySaved"];
+    public string Mode => Text[Config.Demo ? "Sample" : CanWrite ? "Unlock" : "ReadOnly"];
+    public string Title => Config.Demo ? "Immersive BattleTech" : Text["LocalProfile"];
+    public string Summary => $"{Rows.Count} Mods     ·     {Rows.Count(r => r.Data.Local?.Enabled == true)} {Text["active"]}     ·     {Rows.Count(r => r.Data.State == "Update")} {(Rows.Count(r => r.Data.State == "Update") == 1 ? "Update" : "Updates")}";
+    public string Search { get; set; } = "";
+    public int Filter { get; set; }
+    public IEnumerable<Row> Visible => Rows.Where(r => (Filter switch
+    {
+        1 => r.Data.State == "Update", 2 => r.Data.Local?.Workshop == true, 3 => r.Data.Source == null && r.Data.Local?.Workshop == false,
+        4 => r.Data.Local?.Enabled == false, _ => true
+    }) && (r.Data.Name.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase) || r.Data.Folder.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    public IEnumerable<Row> Queue => Rows.Where(r => r.Data.Download != null && r.Data.State is "Update" or "Missing" or "Pending" or "Verify");
+    private Nexus Api => new(_client, _key);
+    private string LinkFile => Path.Combine(Area, "mods.json");
+    private string CacheFile => Path.Combine(Area, "nexus-cache.json");
+
+    #endregion
+
+    #region Methods
+
+    private void Rebuild(string? select = null)
+    {
+        select ??= Selected?.Data.Folder;
+        var entries = new List<Entry>();
+        foreach (var mod in _snapshot.Mods)
+        {
+            var link = _links.Find(l => l.Folder.Equals(mod.Folder, StringComparison.OrdinalIgnoreCase));
+            entries.Add(new(mod, link, link == null ? null : _cache.GetValueOrDefault(link.GroupId), link != null && _failed.Contains(link.GroupId)));
+        }
+        foreach (var link in _links.Where(l => !entries.Any(e => e.Source == l)))
+            entries.Add(new(null, link, _cache.GetValueOrDefault(link.GroupId), _failed.Contains(link.GroupId)));
+
+        Rows = entries.OrderByDescending(e => e.Local?.Order ?? double.MaxValue).Select(e => new Row(e, Text)).ToList();
+        OnPropertyChanged(nameof(Visible));
+        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(GameVersion));
+        Selected = Visible.FirstOrDefault(r => r.Data.Folder == select) ?? Visible.FirstOrDefault(r => r.Data.State == "Update") ?? Visible.FirstOrDefault();
+    }
+
+    private void SaveLinks(List<Link> updated)
+    {
+        Storage.Write(LinkFile, updated);
+        _links = updated;
+    }
+
+    private void StoreCache()
+    {
+        if (!Config.Demo)
+            Storage.Write(CacheFile, _cache.Values.ToArray());
+    }
+
+    /// <summary> Eine neue Sitzung beginnt außerhalb der Demo immer schreibgeschützt. </summary>
+    public void Open(Settings config, bool allowChanges)
+    {
+        string newArea = Storage.Area(config, _home);
+        string root = config.Demo ? Demo.Prepare(newArea) : config.GameDirectory;
+        if (!config.Demo && !Game.Exists(root))
+            throw new DirectoryNotFoundException(Text["WrongPath"]);
+
+        var snapshot = Game.Scan(Game.DirectoryFor(root));
+        var histories = config.Demo ? Demo.Catalog : Storage.Read<History[]>(Path.Combine(newArea, "nexus-cache.json"), []);
+        var links = Storage.Read<List<Link>>(Path.Combine(newArea, "mods.json"), []);
+        string key = config.Demo || _home != Storage.Home ? "" : Storage.ReadKey();
+        Config = config;
+        Text = new(config.Language);
+        Mods = Game.DirectoryFor(root);
+        CanWrite = config.Demo || allowChanges;
+        _key = key;
+        _failed.Clear();
+        _cache.Clear();
+        foreach (var history in histories)
+            _cache[history.GroupId] = history;
+        _links = links;
+        _snapshot = snapshot;
+        Search = "";
+        Filter = 0;
+        Rebuild();
+        Message = $"{_snapshot.Mods.Count} {Text["Scan"]}";
+        Storage.Write(Path.Combine(_home, "settings.json"), config);
+        OnPropertyChanged(string.Empty);
+    }
+
+    /// <summary> Umschalten erfordert keine erneute Anmeldung. </summary>
+    public void SwitchLanguage(string language)
+    {
+        Config = Config with { Language = language };
+        Text = new(language);
+        Storage.Write(Path.Combine(_home, "settings.json"), Config);
+        Message = $"{_snapshot.Mods.Count} {Text["Scan"]}";
+        Rebuild();
+        OnPropertyChanged(string.Empty);
+    }
+
+    public void Refresh(string? select = null)
+    {
+        _snapshot = Game.Scan(Mods);
+        Rebuild(select);
+        Message = _snapshot.Warnings.Count == 0 ? $"{_snapshot.Mods.Count} {Text["Scan"]}" : Text["Broken"] + " · " + string.Join(", ", _snapshot.Warnings);
+    }
+
+    public void ApplyFilter()
+    {
+        string? selected = Selected?.Data.Folder;
+        OnPropertyChanged(nameof(Visible));
+        Selected = Visible.FirstOrDefault(r => r.Data.Folder == selected) ?? Visible.FirstOrDefault();
+    }
+
+    /// <summary> Nur ein bestätigter Download für die ausgewählte Release-ID gelangt ins temporäre Archiv. </summary>
+    public Task DownloadAsync(Nxm ticket, Release file, string path, CancellationToken token)
+    {
+        if (Config.Demo || !CanWrite)
+            throw new InvalidOperationException(Text["NoWrite"]);
+        var progress = new Progress<long>(n => Message = $"{file.Name}    ·    {n / 1048576d:N1} / {file.Bytes / 1048576d:N1} MiB");
+        return Api.DownloadAsync(ticket, file, path, progress, token);
+    }
+
+    public async Task<(string Title, List<History> Groups)> LookupAsync(int id, CancellationToken token)
+    {
+        if (Config.Demo)
+        {
+            var groups = Demo.Catalog.Where(h => h.Latest?.ModId == id).ToList();
+            if (groups.Count == 0)
+                throw new InvalidOperationException(Text["DemoOnly"]);
+            return (id == 178 ? "Ultra Visual and Weather" : "Yet Another Mechlab", groups);
+        }
+        if (_key.Length == 0)
+            throw new InvalidOperationException(Text["NoKey"]);
+        return await Api.LookupAsync(id, token);
+    }
+
+    /// <summary> Bei unbekannter Ausgangsversion bleibt die Mod bis zur Bestätigung ungeprüft. </summary>
+    public void Bind(Release file, History history, LocalMod? mod, bool installed)
+    {
+        string folder = mod?.Folder ?? $"Nexus-{file.ModId}-{file.GroupId}";
+        if (_links.Any(l => l.GroupId == file.GroupId && l.Folder != folder) || mod?.Workshop == true)
+            throw new InvalidOperationException(Text["Duplicate"]);
+
+        var link = new Link(folder, file.ModId, file.GroupId, file.Name, installed ? file : null,
+            installed ? null : file, history.Latest?.VersionId != file.VersionId);
+        _cache[file.GroupId] = history;
+        _failed.Remove(file.GroupId);
+        StoreCache();
+        SetLink(folder, link);
+    }
+
+    public void SetLink(string folder, Link? link)
+    {
+        var next = _links.Where(l => l.Folder != folder).ToList();
+        if (link != null)
+            next.Add(link);
+        SaveLinks(next);
+        Rebuild(folder);
+    }
+
+    /// <summary> Prüft pro Dateireihe einmal und kennzeichnet fehlgeschlagene Abrufe explizit. </summary>
+    public async Task CheckAsync(CancellationToken token)
+    {
+        Refresh();
+        if (_links.Count == 0)
+        {
+            Message = Text["NoLinks"];
+            return;
+        }
+        if (Config.Demo)
+        {
+            Message = Text["Sample"] + " · " + Summary;
+            return;
+        }
+        if (_key.Length == 0)
+        {
+            Message = Text["NoKey"];
+            return;
+        }
+
+        _failed.Clear();
+        int n = 0;
+        foreach (var link in _links.DistinctBy(l => l.GroupId))
+        {
+            token.ThrowIfCancellationRequested();
+            Message = $"{++n} / {_links.Count}  ·  {link.Name}";
+            try
+            {
+                _cache[link.GroupId] = await Api.VersionsAsync(link.ModId, link.GroupId, token);
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.TooManyRequests)
+            {
+                _failed.UnionWith(_links.Skip(n - 1).Select(l => l.GroupId));
+                Rebuild();
+                throw;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException)
+            {
+                _failed.Add(link.GroupId);
+            }
+        }
+        StoreCache();
+        Rebuild();
+        Message = $"{Text["Updated"]} · {n - _failed.Count}    {Text["Errors"]} · {_failed.Count}";
+    }
+
+    /// <summary> Bestehende Ordner nur ersetzen, wenn die Zuordnung vor dem Entpacken feststand. </summary>
+    public string Install(Installer prepared, Entry entry, Release file)
+    {
+        if (!CanWrite)
+            throw new InvalidOperationException(Text["NoWrite"]);
+        if (entry.Source == null || entry.Source.GroupId != file.GroupId || entry.Source.ModId != file.ModId ||
+            (entry.Local == null && entry.Folder != $"Nexus-{file.ModId}-{file.GroupId}" && entry.Folder != prepared.Folder))
+            throw new InvalidDataException(Text["WrongArchive"]);
+
+        var next = _links.Where(l => l.Folder != entry.Folder).ToList();
+        if (next.Any(l => l.Folder.Equals(prepared.Folder, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException(Text["Duplicate"]);
+        next.Add(entry.Source with { Folder = prepared.Folder, Installed = file, Target = null, Digest = prepared.Digest, ExpectedDigest = null });
+        string backup = prepared.Commit(entry.Local, () => SaveLinks(next));
+        Refresh(prepared.Folder);
+        return backup;
+    }
+
+    /// <summary> Merkt nur serverseitig wiedergefundene, exakte Dateiversionen vor. </summary>
+    public async Task<int> PlanAsync(Profile profile, CancellationToken token)
+    {
+        if (_key.Length == 0 && !Config.Demo)
+            throw new InvalidOperationException(Text["NoKey"]);
+
+        int missing = 0;
+        var next = _links.ToList();
+        foreach (var item in profile.Mods)
+        {
+            var present = Find(item.Folder);
+            if (Profiles.Compare(item, present) is "Match" or "Order")
+                continue;
+            if (item.File is not { } target || item.Workshop || present?.Local?.Workshop == true ||
+                next.Any(l => l.GroupId == target.GroupId && l.Folder != item.Folder))
+            {
+                missing++;
+                continue;
+            }
+
+            var (_, groups) = await LookupAsync(target.ModId, token);
+            var history = groups.Find(h => h.GroupId == target.GroupId);
+            var real = history?.Versions.FirstOrDefault(v => v.VersionId == target.VersionId && v.FileId == target.FileId && v.Category is not ("removed" or "archived"));
+            if (history == null || real == null)
+            {
+                missing++;
+                continue;
+            }
+            _cache[history.GroupId] = history;
+            next.RemoveAll(l => l.Folder == item.Folder);
+            next.Add(new(item.Folder, real.ModId, real.GroupId, real.Name, present?.Source?.Installed, real, true, present?.Source?.Digest, item.Digest));
+        }
+        StoreCache();
+        SaveLinks(next);
+        Rebuild();
+        return missing;
+    }
+
+    public Entry? Find(string folder) => Rows.Find(r => r.Data.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase))?.Data;
+
+    #endregion
+}

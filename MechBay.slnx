@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="MechBay/MechBay.csproj" />
+  <Project Path="MechBay.Tests/MechBay.Tests.csproj" />
+</Solution>

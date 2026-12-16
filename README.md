@@ -1,0 +1,56 @@
+# MechBay – MW5 Mod Manager
+
+MechBay ist ein Windows-Modmanager für *MechWarrior 5 Mercenaries*. Die erste Testversion prüft verknüpfte Nexus-Dateien auf Updates. Der Benutzer entscheidet über jede Installation. Die Oberfläche lässt sich zwischen Deutsch und Englisch umschalten.
+
+## Ohne Spiel testen
+
+1. Starte `MechBay.exe` und wähle **Demo starten**. Beim späteren Start öffnet das Zahnrad die Einrichtung erneut. Alternativ startet `MechBay.exe --demo` die Demo direkt.
+2. Wähle **Yet Another Mechlab** und **Demo-Update testen**. MechBay erzeugt ein kleines ZIP-Archiv mit synthetischen Testdateien. Bestätige die Installation und prüfe, ob die Priorität 35 erhalten bleibt.
+3. Öffne **Mod hinzufügen** und lade das Beispiel 178. Teste **Cockpit Light** und **Better AO** nacheinander. Beide verwenden dieselbe Modseite und haben eigene Dateireihen.
+4. Über **Profile** kannst du ein Profil exportieren und wieder einlesen. Nicht zugeordnete Dateien werden ausdrücklich markiert. Demo-IDs dienen nur zum Testen.
+
+Die Demo enthält 14 Beispielmods und keine echten Spieldaten. Sie behält ihren Zustand in `%LOCALAPPDATA%\MechBay\Demo`. Die Demo benötigt keinen Nexus-Account und lädt keine Mods aus dem Internet.
+
+## Eigene Installation
+
+Beim Auswählen eines Spielordners erwartet MechBay `MechWarrior.exe` und `MW5Mercs\Mods`. Ohne ausdrückliche Freigabe für die aktuelle Sitzung bleibt das Spiel schreibgeschützt. MechBay liest die lokale `modlist.json`, die `mod.json` der Modordner und die dort hinterlegten Workshop-Verweise. Ordner ohne `mod.json` werden ignoriert. Workshop-Abonnements und Workshop-Ordner werden nicht verändert.
+
+Für den privaten Test ist je Benutzer ein [persönlicher Nexus-API-Key](https://www.nexusmods.com/users/myaccount?tab=api%20access) vorgesehen. Das Feld im Einrichtungsdialog darf leer bleiben. Einen vorhandenen Key lässt ein leeres Eingabefeld unverändert. Die Speicherung nutzt Windows-DPAPI für das aktuelle Konto. Die Anwendung benötigt kein Premium-Abo. Das registrierte Nexus-SSO steht noch aus.
+
+### Dateien verknüpfen
+
+Wähle die Mod oder **Mod hinzufügen** und füge eine Nexus-URL ein. MechBay entfernt URL-Zusätze und verwendet eine übergebene `file_id` als Auswahlhilfe. Prüfe Hauptdatei oder Variante, Version und lokalen Ordner. Bestätige die bereits installierte Version nur, wenn du sie kennst. Andernfalls wird die gewählte Datei vorgemerkt. Ein bloßer Vergleich der Versionsbezeichnungen wäre bei vielen Mods unzuverlässig.
+
+Die Updateprüfung vergleicht die Reihenfolge der Dateiversionen innerhalb derselben Nexus-Dateireihe. Einträge mit unklarer Zuordnung oder fehlgeschlagener Abfrage sind gesondert gekennzeichnet. Die API von Nexus ist teilweise experimentell. Ein Update bestätigt keine Spiel- oder DLC-Kompatibilität. Bei externen Änderungen an einer verknüpften Mod die Zuordnung erneut überprüfen.
+
+### Kostenlose Downloads
+
+1. Schließe Spiel und Load Order Configurator. Erlaube Änderungen nur, wenn du tatsächlich installieren willst.
+2. Öffne **Downloads** und wähle die Datei. Über **Auf Nexus öffnen** gelangst du zur Downloadseite.
+3. Lade das Archiv im Browser herunter und wähle es in MechBay aus. Alternativ kann MechBay in den Einstellungen auf Wunsch `nxm://` für das Windows-Benutzerkonto registrieren, falls das Protokoll frei ist. Diese Zuordnung gilt für alle Spiele. MechBay verarbeitet nur zum offenen Dialog passende MW5-Links. Lass den Dialog während **Mod manager download** offen. Eine bestehende Belegung durch Vortex oder andere Programme bleibt bestehen.
+4. Kontrolliere Archiv, Dateiversion und Ziel vor der Bestätigung. Neue Mods werden deaktiviert installiert. Eine bestehende Installation behält ihre Priorität, Aktivierung und ihr Verzeichnis `Config`.
+
+Beim manuellen Import musst du die Identität des Archivs selbst bestätigen. Die Größenprüfung und die lokal berechnete SHA-256-Prüfsumme allein belegen die Herkunft nicht. Installiere nur vertrauenswürdige Mods. Ausführbare Zusatzprogramme, mehrere Modordner in einer Datei und komplexe Installationen mit Plugins unterstützt der erste Installer nicht. Unterstützt werden ZIP, 7z und RAR mit einem einzelnen Modordner, `mod.json` und mindestens einer PAK-Datei. Ein anderer Zielordner als der zugeordnete wird nicht überschrieben.
+
+Vor Schreibvorgängen werden Sicherungen unter `MW5Mercs\.MechBay` abgelegt. Alte Sicherungen werden nicht automatisch gelöscht. Bei großen Mods auf ausreichend freien Speicherplatz achten. Bei einer fehlgeschlagenen Übernahme versucht MechBay, den ursprünglichen Stand direkt wiederherzustellen. Ein Prozessabbruch oder Stromausfall kann eine manuelle Wiederherstellung aus dem Sicherungsordner erfordern.
+
+### Profile
+
+Eine `.mw5profile`-Datei enthält die aktive Modliste mit Prioritäten, verfügbaren Nexus-IDs und optionalen Archivprüfsummen. Sie enthält weder Zugangsdaten noch Archive. Der Import zeigt Abweichungen an. **Fehlende Dateien vormerken** sucht die konkreten Dateiversionen. Nach dem Installieren das Profil erneut vergleichen. Aktivierung und Prioritäten können erst übernommen werden, wenn die Versionen eindeutig zugeordnet und die Spielversionen gleich sind. Für fehlende, unbekannte oder Workshop-Dateien ist ein manueller Abgleich erforderlich. Modoptionen und Spielstände werden nicht synchronisiert.
+
+## Projekt und Tests
+
+Voraussetzungen für die Entwicklung sind Windows x64 und ein .NET-10-SDK mit WPF-Unterstützung. Öffne `MechBay.slnx` oder nutze PowerShell.
+
+```powershell
+dotnet restore MechBay.slnx
+dotnet build MechBay.slnx -m:1
+dotnet test MechBay.Tests/MechBay.Tests.csproj
+dotnet publish MechBay/MechBay.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o artifacts/MechBay-win-x64
+```
+
+Tests erzeugen temporäre eigene Installationen. Optional kann `MECHBAY_PREVIEW` auf einen existierenden Ausgabeordner für WPF-Vorschauen zeigen. `MECHBAY_ARCHIVE_SAMPLES` aktiviert zusätzlich den Test zweier eigener Archive `probe.rar` und `probe.7z` mit dem Modordner `Probe`, dem Anzeigenamen `Probe` und einer Beispieldatei in `Paks`.
+
+## Projektstatus
+
+Privater Test-Build. Die echte Nexus-Dateiabfrage und der vollständige Browserablauf mit einem angemeldeten Konto sowie das Laden durch MW5 müssen praktisch validiert werden. Die Anmeldung über registriertes SSO, eine geführte Workshop-Migration, automatischer Konfliktabgleich und ein Wiederherstellungsdialog stehen noch aus. Vor öffentlicher Verteilung [Nexus-Registrierung](https://help.nexusmods.com/article/114-api-acceptable-use-policy) und Lizenzierung klären.

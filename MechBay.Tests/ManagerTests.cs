@@ -1,0 +1,298 @@
+using System.IO.Compression;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+
+namespace MechBay.Tests;
+
+/// <summary> Alle Schreibtests arbeiten in einem jeweils eigenen temporären Verzeichnis. </summary>
+public sealed class ManagerTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("mechbay-tests-").FullName;
+
+    [Theory]
+    [InlineData(" https://www.nexusmods.com/mechwarrior5mercenaries/mods/178?tab=files&file_id=14698 ", 14698)]
+    [InlineData("https://nexusmods.com/mechwarrior5mercenaries/mods/178/?tab=description", 0)]
+    public void NormalizesNexusPages(string input, int fileId)
+    {
+        Assert.True(Nexus.TryParse(input, out int id, out int selected));
+        Assert.Equal(178, id);
+        Assert.Equal(fileId, selected);
+        Assert.Equal("https://www.nexusmods.com/mechwarrior5mercenaries/mods/178", Nexus.Page(id));
+    }
+
+    [Theory]
+    [InlineData("https://www.nexusmods.com/skyrim/mods/178")]
+    [InlineData("https://www.nexusmods.com.invalid/mechwarrior5mercenaries/mods/178")]
+    [InlineData("https://www.nexusmods.com/mechwarrior5mercenaries/mods/0")]
+    [InlineData("https://example.com@www.nexusmods.com/mechwarrior5mercenaries/mods/178")]
+    [InlineData("file:///C:/test")]
+    public void RejectsUnrelatedUrls(string input) => Assert.False(Nexus.TryParse(input, out _, out _));
+
+    [Fact]
+    public void JsonBackupContainsPreviousValue()
+    {
+        var path = Path.Combine(_root, "settings.json");
+        Storage.Write(path, new Settings());
+        Storage.Write(path, new Settings("en"));
+        Assert.Equal("en", Storage.Read(path, new Settings()).Language);
+        Assert.Equal("de", Storage.Read(path + ".bak", new Settings("en")).Language);
+    }
+
+    [Fact]
+    public void NoWritesWhenOpeningGame()
+    {
+        string game = Demo.Prepare(_root);
+        File.WriteAllText(Path.Combine(game, "MechWarrior.exe"), "");
+        string mods = Game.DirectoryFor(game);
+        Directory.CreateDirectory(Path.Combine(mods, "UEVR"));
+        File.WriteAllText(Path.Combine(mods, "Bad.json"), "not a mod");
+        var before = Tree(game);
+        var vm = new MainViewModel(Path.Combine(_root, "local"));
+        vm.Open(new Settings(GameDirectory: game), false);
+        Assert.Equal(before, Tree(game));
+        Assert.False(vm.CanWrite);
+        Assert.Equal(14, vm.Rows.Count);
+        Assert.Equal(4, vm.Rows.Count(r => r.Data.Local!.Workshop));
+        Assert.Equal(35d, vm.Find("YetAnotherMechlab")!.Local!.Order);
+        Assert.Equal(11, vm.Rows.Count(r => r.Data.Local!.Enabled));
+        Assert.False(Directory.Exists(Path.Combine(game, "MW5Mercs", ".MechBay")));
+    }
+
+    private static string[] Tree(string directory) => Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
+        .Select(p => $"{p}|{File.GetLastWriteTimeUtc(p).Ticks}|{File.ReadAllText(p)}").Order().ToArray();
+
+    [Fact]
+    public void SupportsMultipleFilesOnOnePage()
+    {
+        var vm = new MainViewModel(_root);
+        vm.Open(new Settings(Demo: true), false);
+        var light = Demo.Catalog[2];
+        var ao = Demo.Catalog[3];
+        vm.Bind(light.Latest!, light, vm.Find("Cockpit_light")!.Local, true);
+        vm.Bind(ao.Latest!, ao, vm.Find("Better_AO")!.Local, false);
+        Assert.Equal("Current", vm.Find("Cockpit_light")!.State);
+        Assert.Equal("Pending", vm.Find("Better_AO")!.State);
+        Assert.Equal(2, vm.Rows.Count(r => r.Data.Source?.ModId == 178));
+        Assert.Equal("Update", vm.Find("YetAnotherMechlab")!.State);
+        vm.SwitchLanguage("en");
+        Assert.Equal("Check updates", vm.Text["Check"]);
+        Assert.Throws<InvalidOperationException>(() => vm.Bind(ao.Latest!, ao, null, false));
+    }
+
+    [Fact]
+    public async Task InstallPreservesConfigOrderAndMetadata()
+    {
+        var vm = new MainViewModel(_root);
+        vm.Open(new Settings(Demo: true), false);
+        var entry = vm.Find("YetAnotherMechlab")!;
+        var mod = Path.Combine(vm.Mods, entry.Folder);
+        string config = Path.Combine(mod, "Config", "Settings.cfg");
+        Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+        File.WriteAllText(config, "setting = 47");
+        File.WriteAllText(Path.Combine(mod, "Paks", "stale.pak"), "old");
+        var file = entry.Download!;
+        using var stage = new Installer(vm.Mods);
+        await stage.PrepareAsync(Demo.Package(_root, file), file, null, default);
+        string backup = vm.Install(stage, entry, file);
+        Assert.True(File.Exists(Path.Combine(backup, "Original", "Paks", "stale.pak")));
+        Assert.False(File.Exists(Path.Combine(mod, "Paks", "stale.pak")));
+        Assert.Equal("setting = 47", File.ReadAllText(config));
+        Assert.Equal(35, Storage.Object(Path.Combine(mod, "mod.json"))["defaultLoadOrder"]!.GetValue<double>());
+        Assert.Equal("Current", vm.Find(entry.Folder)!.State);
+        Assert.True(vm.Find(entry.Folder)!.Local!.Enabled);
+        Assert.Equal("1.16.405", vm.GameVersion);
+        Assert.Empty(vm.Queue);
+    }
+
+    [Fact]
+    public async Task CommitFailureRestoresOriginalInstallation()
+    {
+        string mods = Game.DirectoryFor(Demo.Prepare(_root));
+        string[] before = Tree(mods);
+        var release = Demo.Catalog[0].Latest!;
+        using var stage = new Installer(mods);
+        await stage.PrepareAsync(Demo.Package(_root, release), release, null, default);
+        var original = Game.Scan(mods).Mods.Single(m => m.Folder == stage.Folder);
+        Assert.Throws<IOException>(() => stage.Commit(original, () => throw new IOException("test")));
+        Assert.Equal(before, Tree(mods));
+    }
+
+    [Theory]
+    [InlineData("../bad.txt")]
+    [InlineData(@"..\bad.txt")]
+    [InlineData("C:/absolute.txt")]
+    [InlineData("CoolMod/extra.exe")]
+    [InlineData("CoolMod/extra.dll")]
+    [InlineData("Other/mod.json")]
+    [InlineData("CoolMod/file.txt:hidden")]
+    [InlineData("CoolMod/. /trick")]
+    public async Task RejectsUnsafeOrAmbiguousArchives(string extra)
+    {
+        string mods = Game.DirectoryFor(Demo.Prepare(_root));
+        string path = Path.Combine(_root, "mod.zip");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+            foreach (string key in new[] { "CoolMod/mod.json", "CoolMod/Paks/Content.pak", extra })
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(key).Open());
+                writer.Write("""{"displayName":"Example"}""");
+            }
+        var original = Tree(mods);
+        using var stage = new Installer(mods);
+        await Assert.ThrowsAsync<InvalidDataException>(() => stage.PrepareAsync(path, null, null, default));
+        Assert.Equal(original, Tree(mods));
+    }
+
+    [Fact]
+    public async Task RejectsDigestMismatchAndCancelledInstall()
+    {
+        string mods = Game.DirectoryFor(Demo.Prepare(_root));
+        string path = Demo.Package(_root, Demo.Catalog[0].Latest!);
+        using var stage = new Installer(mods);
+        await Assert.ThrowsAsync<InvalidDataException>(() => stage.PrepareAsync(path, null, "ABCD", default));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stage.PrepareAsync(path, null, null, new(true)));
+    }
+
+    [Fact]
+    public void ProfileDoesNotClaimUnknownFilesMatch()
+    {
+        var vm = new MainViewModel(_root);
+        vm.Open(new Settings(Demo: true), false);
+        var file = Path.Combine(_root, "Coop.mw5profile");
+        Storage.Write(file, Profiles.Create("Coop", vm.GameVersion, vm.Rows.Select(r => r.Data)));
+        Assert.DoesNotContain(_root, File.ReadAllText(file));
+        var profile = Profiles.Load(file);
+        Assert.Equal(11, profile.Mods.Length);
+        var item = profile.Mods.Single(m => m.Folder == "YetAnotherMechlab");
+        Assert.Equal("0.98.5", item.File!.Version);
+        Assert.Equal("Verify", Profiles.Compare(item with { File = null }, vm.Find(item.Folder)));
+        Assert.Equal("Match", Profiles.Compare(item, vm.Find(item.Folder)));
+        Assert.Equal("Order", Profiles.Compare(item with { Order = 15 }, vm.Find(item.Folder)));
+        Assert.Equal("Different", Profiles.Compare(item with { File = Demo.Catalog[0].Latest }, vm.Find(item.Folder)));
+        Storage.Write(file, profile with { Mods = [item with { Folder = @"..\Bad" }] });
+        Assert.Throws<InvalidDataException>(() => Profiles.Load(file));
+    }
+
+    [Fact]
+    public void ApplyPersistsBothPriorityValues()
+    {
+        var mods = Game.DirectoryFor(Demo.Prepare(_root));
+        var local = Game.Scan(mods).Mods.First(m => m.Folder == "Better_AO");
+        using var installer = new Installer(mods);
+        installer.Apply([local with { Enabled = false, Order = 48 }]);
+        var read = Game.Scan(mods).Mods.Single(m => m.Folder == local.Folder);
+        Assert.False(read.Enabled);
+        Assert.Equal(48, read.Order);
+        Assert.Equal(48, Storage.Object(Path.Combine(mods, local.Folder, "mod.json"))["defaultLoadOrder"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public async Task ReadsNexusV3IdsAndPositions()
+    {
+        using var client = new HttpClient(new FakeApi());
+        var api = new Nexus(client, "test");
+        var result = await api.LookupAsync(178, default);
+        var history = Assert.Single(result.Groups);
+        Assert.Equal("22", history.Latest!.VersionId);
+        Assert.Equal(14698, history.Latest.FileId);
+        Assert.Contains("file_id=14698", history.Latest.Url);
+    }
+
+    [Fact]
+    public void AcceptsOnlyValidAndUnexpiredMw5Links()
+    {
+        long expiry = DateTimeOffset.UtcNow.AddMinutes(2).ToUnixTimeSeconds();
+        string url = $"nxm://mechwarrior5mercenaries/mods/178/files/14698?key=example&expires={expiry}&user_id=23";
+        var ticket = Nxm.Parse(url);
+        Assert.NotNull(ticket);
+        Assert.Equal(178, ticket.ModId);
+        Assert.Equal(14698, ticket.FileId);
+        Assert.Null(Nxm.Parse(url.Replace("mechwarrior5mercenaries", "anothergame")));
+        Assert.Null(Nxm.Parse(url.Replace(expiry.ToString(), "1")));
+        Assert.Null(Nxm.Parse(url.Replace("key=", "other=")));
+    }
+
+    [Fact]
+    public async Task DeniesWrongBrowserConfirmationBeforeRequest()
+    {
+        string url = $"nxm://mechwarrior5mercenaries/mods/178/files/123?key=sample&expires={DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeSeconds()}";
+        using var client = new HttpClient(new FakeApi());
+        var api = new Nexus(client, "test");
+        await Assert.ThrowsAsync<InvalidDataException>(() => api.DownloadAsync(Nxm.Parse(url)!, Demo.Catalog[0].Latest!,
+            Path.Combine(_root, "wrong"), new Progress<long>(), default));
+        Assert.Empty(Directory.GetFiles(_root));
+    }
+
+    [Fact]
+    public async Task InstallsWrappedArchiveAsDisabledNewMod()
+    {
+        var vm = new MainViewModel(_root);
+        vm.Open(new Settings(Demo: true), false);
+        var history = Demo.Catalog[2];
+        var release = history.Latest!;
+        vm.Bind(release, history, null, false);
+        string file = Path.Combine(_root, "new.zip");
+        using (var zip = ZipFile.Open(file, ZipArchiveMode.Create))
+            foreach (string key in new[] { "MW5Mercs/Mods/Example/mod.json", "MW5Mercs/Mods/Example/Paks/New.pak" })
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(key).Open());
+                writer.Write("""{"displayName":"Example","defaultLoadOrder":7}""");
+            }
+        using var installer = new Installer(vm.Mods);
+        await installer.PrepareAsync(file, release, null, default);
+        vm.Install(installer, vm.Find("Nexus-178-1782")!, release);
+        var row = vm.Find("Example")!;
+        Assert.False(row.Local!.Enabled);
+        Assert.Equal(7, row.Local.Order);
+        Assert.Equal("Current", row.State);
+    }
+
+    [Fact]
+    public async Task ProfilePlansExactOldFileAndVerifiesChecksum()
+    {
+        var vm = new MainViewModel(_root);
+        vm.Open(new Settings(Demo: true), false);
+        var item = new ProfileItem("YetAnotherMechlab", "YAML", 35, Demo.Catalog[0].Latest, new string('A', 64), false);
+        Assert.Equal(0, await vm.PlanAsync(new(1, "Test", "1.16.405", [item]), default));
+        var entry = vm.Find(item.Folder)!;
+        Assert.Equal(item.Digest, entry.Source!.ExpectedDigest);
+        Assert.Equal(item.File, entry.Download);
+        Assert.True(entry.Source.Pinned);
+        var unavailable = item with { File = item.File! with { FileId = 999 } };
+        Assert.Equal(1, await vm.PlanAsync(new(1, "Test", "1.16.405", [unavailable]), default));
+    }
+
+    [Fact]
+    public async Task TestsOptionalExternalArchiveSamples()
+    {
+        if (Environment.GetEnvironmentVariable("MECHBAY_ARCHIVE_SAMPLES") is not { } directory)
+            return;
+        var mods = Game.DirectoryFor(Demo.Prepare(_root));
+        foreach (var ext in new[] { "rar", "7z" })
+        {
+            using var stage = new Installer(mods);
+            await stage.PrepareAsync(Path.Combine(directory, "probe." + ext), null, null, default);
+            Assert.Equal("Probe", stage.Folder);
+            Assert.Equal("Probe", stage.Name);
+        }
+    }
+
+    private sealed class FakeApi : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("api.nexusmods.com", request.RequestUri!.Host);
+            Assert.Equal("test", request.Headers.GetValues("apikey").Single());
+            string json = request.RequestUri.AbsolutePath switch
+            {
+                "/v3/games/mechwarrior5mercenaries/mods/178" => """{"data":{"id":"888","name":"Example"}}""",
+                "/v3/mods/888/files" => """{"data":{"mod_files":[{"id":"11","is_active":true}]}}""",
+                "/v3/mod-files/11/versions" => """{"data":{"versions":[{"id":"22","game_scoped_id":"14698","file":{"id":"11"},"position":"2.0","category":"optional","name":"A","version":"beta","size_in_bytes":6,"supports_mod_managers":true}]}}""",
+                _ => throw new InvalidDataException()
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
+        }
+    }
+
+    public void Dispose() => Directory.Delete(_root, true);
+}
