@@ -51,6 +51,9 @@ internal sealed class Nexus(HttpClient client, string key)
     /// <summary> Kanonische MW5-Modseite. </summary>
     public static string Page(int id) => $"https://www.nexusmods.com/{GAME}/mods/{id}";
 
+    /// <summary> Dateiliste zum Vergleich der Download- und Upload-Daten ohne Vorauswahl eines Downloads. </summary>
+    public static string FilesPage(int id) => $"{Page(id)}?tab=files";
+
     /// <summary> Nur MW5-Seiten zulassen. Die optionale Download-ID dient allein zur Vorauswahl. </summary>
     public static bool TryParse(string input, out int mod, out int file)
     {
@@ -70,8 +73,9 @@ internal sealed class Nexus(HttpClient client, string key)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, API + endpoint);
         request.Headers.Add("Application-Name", "MechBay");
-        request.Headers.Add("Application-Version", "0.1.0");
-        request.Headers.UserAgent.ParseAdd("MechBay/0.1.0");
+        string version = typeof(Nexus).Assembly.GetName().Version!.ToString(3);
+        request.Headers.Add("Application-Version", version);
+        request.Headers.UserAgent.ParseAdd($"MechBay/{version}");
         if (key.Length > 0)
             request.Headers.Add("apikey", key);
 

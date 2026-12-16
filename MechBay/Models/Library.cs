@@ -8,7 +8,7 @@ internal sealed record Release(int ModId, string GroupId, string VersionId, int 
     string Category, decimal Position, long Bytes = 0, bool SupportsManager = true)
 {
     /// <summary> Downloadseite mit genau der gewählten Datei. </summary>
-    public string Url => $"{Nexus.Page(ModId)}?tab=files&file_id={FileId}";
+    public string Url => $"{Nexus.FilesPage(ModId)}&file_id={FileId}";
 
     /// <summary> Archivierte Dateien bleiben für den Versionsvergleich erhalten. </summary>
     public bool Active => Category is "main" or "optional" or "update" or "miscellaneous";

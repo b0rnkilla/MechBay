@@ -226,6 +226,16 @@ public partial class MainWindow : Window
             sheet.Note(T["DemoOnly"]);
         var error = sheet.Note("");
         int mod = 0, requested = 0;
+        var browser = sheet.Action(T["OpenInBrowser"], () => Guard(() => Browse(Nexus.FilesPage(mod))));
+
+        void ValidateUrl()
+        {
+            browser.IsEnabled = Nexus.TryParse(input.Text, out mod, out _);
+            error.Text = "";
+        }
+
+        input.TextChanged += (_, _) => ValidateUrl();
+        ValidateUrl();
         sheet.Action(T["Lookup"], () =>
         {
             if (!Nexus.TryParse(input.Text, out mod, out requested))
@@ -233,7 +243,6 @@ public partial class MainWindow : Window
                 error.Text = T["BadUrl"];
                 return;
             }
-            input.Text = Nexus.Page(mod);
             sheet.DialogResult = true;
         }, true).IsDefault = true;
         if (sheet.ShowDialog() != true)
@@ -252,6 +261,7 @@ public partial class MainWindow : Window
         var locals = _vm.Rows.Select(r => r.Data.Local).OfType<LocalMod>().Where(m => !m.Workshop).ToList();
         var local = picker.Add(new ComboBox { ItemsSource = new[] { T["New"] }.Concat(locals.Select(l => $"{l.Name}  ·  {l.Folder}")).ToArray() }, T["Assign"]);
         var installed = picker.Add(new CheckBox { Content = T["Already"] });
+        picker.Action(T["OpenInBrowser"], () => Guard(() => Browse(Nexus.FilesPage(mod))));
         var confirm = picker.Action(T["Plan"], () => picker.DialogResult = true, true);
         void Update()
         {

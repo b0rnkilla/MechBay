@@ -69,6 +69,7 @@
   "Notice":["Updates werden erst nach deiner Bestätigung installiert.","Updates install only after your confirmation."],
   "Mapping":["Nexus-Datei zuordnen","Link Nexus file"],
   "Browser":["Auf Nexus öffnen ↗","Open on Nexus ↗"],
+  "OpenInBrowser":["Im Browser öffnen","Open in browser"],
   "Try":["Demo-Update testen","Try demo update"],
   "Replace":["Zuordnung ändern","Change link"],
   "Unlink":["Verknüpfung entfernen","Remove link"],

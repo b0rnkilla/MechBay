@@ -22,6 +22,16 @@ public sealed class ManagerTests : IDisposable
     }
 
     [Theory]
+    [InlineData("https://www.nexusmods.com/mechwarrior5mercenaries/mods/139")]
+    [InlineData(" https://nexusmods.com/mechwarrior5mercenaries/mods/139/?tab=description#top ")]
+    [InlineData("https://www.nexusmods.com/mechwarrior5mercenaries/mods/139?tab=files&file_id=1234")]
+    public void BrowserOpensFileListWithoutSelectingADownload(string input)
+    {
+        Assert.True(Nexus.TryParse(input, out int id, out _));
+        Assert.Equal("https://www.nexusmods.com/mechwarrior5mercenaries/mods/139?tab=files", Nexus.FilesPage(id));
+    }
+
+    [Theory]
     [InlineData("https://www.nexusmods.com/skyrim/mods/178")]
     [InlineData("https://www.nexusmods.com.invalid/mechwarrior5mercenaries/mods/178")]
     [InlineData("https://www.nexusmods.com/mechwarrior5mercenaries/mods/0")]

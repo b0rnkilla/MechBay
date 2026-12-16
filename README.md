@@ -19,7 +19,9 @@ Für den privaten Test ist je Benutzer ein [persönlicher Nexus-API-Key](https:/
 
 ### Dateien verknüpfen
 
-Wähle die Mod oder **Mod hinzufügen** und füge eine Nexus-URL ein. MechBay entfernt URL-Zusätze und verwendet eine übergebene `file_id` als Auswahlhilfe. Prüfe Hauptdatei oder Variante, Version und lokalen Ordner. Bestätige die bereits installierte Version nur, wenn du sie kennst. Andernfalls wird die gewählte Datei vorgemerkt. Ein bloßer Vergleich der Versionsbezeichnungen wäre bei vielen Mods unzuverlässig.
+Wähle die Mod oder **Mod hinzufügen** und füge eine Nexus-URL ein. **Im Browser öffnen** zeigt die vollständige Dateiliste der Mod im Standardbrowser. So kannst du bei Nexus die Angaben „Downloaded“ und „Date uploaded“ vergleichen, während der Dialog offen bleibt. Der Button steht auch in der Dateiauswahl zur Verfügung.
+
+Mit **Dateien laden** ruft MechBay die Dateien ab und verwendet eine übergebene `file_id` als Auswahlhilfe. Prüfe Hauptdatei oder Variante, Version und lokalen Ordner. Bestätige die bereits installierte Version nur, wenn du sie kennst. Andernfalls wird die gewählte Datei vorgemerkt. Ein bloßer Vergleich der Versionsbezeichnungen wäre bei vielen Mods unzuverlässig.
 
 Die Updateprüfung vergleicht die Reihenfolge der Dateiversionen innerhalb derselben Nexus-Dateireihe. Einträge mit unklarer Zuordnung oder fehlgeschlagener Abfrage sind gesondert gekennzeichnet. Die API von Nexus ist teilweise experimentell. Ein Update bestätigt keine Spiel- oder DLC-Kompatibilität. Bei externen Änderungen an einer verknüpften Mod die Zuordnung erneut überprüfen.
 
