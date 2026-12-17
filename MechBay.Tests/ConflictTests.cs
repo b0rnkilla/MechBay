@@ -56,7 +56,6 @@ public sealed class ConflictTests : IDisposable
         var vm = Open();
         var report = vm.Report;
         Assert.Equal(5, report.Pairs.Count);
-        Assert.Equal(5, report.Unchecked);
         Assert.DoesNotContain("MechWarriorVR", report.Mods.Keys);
         Assert.True(report.Mods["Better_AO"].FullyOverridden);
         Assert.Equal(1, report.Mods["Better_AO"].Total);
@@ -94,12 +93,29 @@ public sealed class ConflictTests : IDisposable
         Assert.Equal(2, report.Mods["C"].Lost);
     }
 
+    [Fact]
+    public void EmptyAndMissingManifestsLookLikeUncontestedMods()
+    {
+        var vm = Open();
+        Row Row(string folder) => vm.Rows.Single(r => r.FolderName == folder);
+        var neutral = Row("BurningAshes");
+        Assert.Equal("#EDF1F5", neutral.NameColor);
+        foreach (var row in new[] { Row("Cockpit_light"), Row("3703998520") })
+        {
+            Assert.Equal(neutral.NameColor, row.NameColor);
+            Assert.Equal("–", row.ConflictCounts);
+            Assert.Equal(neutral.ConflictStatus, row.ConflictStatus);
+            Assert.False(row.Disabled);
+        }
+        Assert.True(Row("MechWarriorVR").Disabled);
+        Assert.NotEqual(neutral.NameColor, Row("MechWarriorVR").NameColor);
+    }
+
     [Theory]
     [InlineData(5, 5)]
     [InlineData(6, 3)]
     [InlineData(7, 3)]
     [InlineData(8, 1)]
-    [InlineData(9, 5)]
     public void FiltersAreIndependentOfNexusAndLeaveFullReportIntact(int filter, int count)
     {
         var vm = Open();

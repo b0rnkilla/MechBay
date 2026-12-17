@@ -56,7 +56,8 @@ internal sealed partial record Row(Entry Data, Texts Text, bool PriorityChanged 
     };
     public string Hint => Text[Data.Local?.Workshop == true ? "SteamHint" : Data.State == "Verify" ? "Uncertain" : "Notice"];
     public string CheckDate => Data.History?.Checked.ToLocalTime().ToString("g") ?? "–";
-    public double Opacity => Data.Local?.Enabled == false ? 0.63 : 1;
+    public bool Disabled => Data.Local?.Enabled == false;
+    public double Opacity => Disabled ? 0.7 : 1;
 }
 
 /// <summary> Koordiniert Einlesen, Zuordnungen und Aktualitätsprüfung ohne automatische Installation. </summary>
@@ -108,7 +109,6 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
     public string Summary => $"{Rows.Count} Mods     ·     {Rows.Count(r => r.Data.Local?.Enabled == true)} {Text["active"]}     ·     {Rows.Count(r => r.Data.State == "Update")} {(Rows.Count(r => r.Data.State == "Update") == 1 ? "Update" : "Updates")}";
     public ConflictReport Report { get; private set; } = new();
     public string ConflictCount => $"{Report.Pairs.Count} {Text[Report.Pairs.Count == 1 ? "Conflict" : "Conflicts"]}";
-    public string UncheckedCount => $"{Report.Unchecked} {Text["NotScanned"]}";
     public string ConflictTab => Selected?.Conflicts?.Pairs.Count is > 0 and var count ? $"{Text["Conflicts"]} ({count})" : Text["Conflicts"];
     public string Search { get; set; } = "";
     public int Filter { get; set; }
@@ -117,7 +117,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
         1 => r.Data.State == "Update", 2 => r.Data.Local?.Workshop == true, 3 => r.Data.Source == null && r.Data.Local?.Workshop == false,
         4 => r.Data.Local?.Enabled == false,
         5 => r.Conflicts?.Pairs.Count > 0, 6 => r.Conflicts?.Overrides > 0, 7 => r.Conflicts?.Overridden > 0,
-        8 => r.Conflicts?.FullyOverridden == true, 9 => r.Conflicts?.Total == 0, _ => true
+        8 => r.Conflicts?.FullyOverridden == true, _ => true
     }) && (r.Data.Name.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase) || r.Data.Folder.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase)));
 
     public IEnumerable<Row> Queue => Rows.Where(r => r.Data.Download != null && r.Data.State is "Update" or "Missing" or "Pending" or "Verify");
@@ -152,7 +152,6 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
         Rows = entries.OrderByDescending(e => e.Order ?? double.MaxValue)
             .Select(e => new Row(e, Text, changed.Contains(e.Folder), Report.Mods.GetValueOrDefault(e.Folder))).ToList();
         OnPropertyChanged(nameof(ConflictCount));
-        OnPropertyChanged(nameof(UncheckedCount));
         OnPropertyChanged(nameof(ConflictTab));
         OnPropertyChanged(nameof(Visible));
         OnPropertyChanged(nameof(Summary));

@@ -2,17 +2,50 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Style="{StaticResource WindowStyle}" Width="380" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
-    <Border Background="{StaticResource Paper}" Padding="24,28,24,22">
+    <Border Background="{StaticResource Paper}" Padding="22,22,22,18">
+        <Border.Resources>
+            <Style TargetType="Hyperlink">
+                <Setter Property="Foreground" Value="{StaticResource Amber}"/>
+                <Setter Property="ToolTip" Value="{Binding RelativeSource={RelativeSource Self}, Path=NavigateUri}"/>
+                <EventSetter Event="RequestNavigate" Handler="OpenLink"/>
+            </Style>
+        </Border.Resources>
         <StackPanel HorizontalAlignment="Center">
-            <Image Source="{StaticResource MechBayLogo}" Height="76" AutomationProperties.Name="MechBay"/>
+            <Image Source="{StaticResource MechBayLogo}" Height="62" AutomationProperties.Name="MechBay"/>
             <TextBlock Text="MechBay" FontSize="28" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,10,0,0"/>
             <TextBlock Text="MW5 Mod Manager" Foreground="{StaticResource Soft}" HorizontalAlignment="Center"/>
             <TextBlock x:Name="VersionLabel" Foreground="{StaticResource Amber}" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-            <Border Height="1" Width="200" Background="{StaticResource Edge}" Margin="0,18"/>
-            <TextBlock Text="{Binding [CreatedBy]}" HorizontalAlignment="Center"/>
-            <TextBlock HorizontalAlignment="Center" Margin="0,7,0,22">
-                <Hyperlink x:Name="Repository" NavigateUri="https://github.com/b0rnkilla/MechBay" Foreground="{StaticResource Amber}"
-                           RequestNavigate="OpenRepository" ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=NavigateUri}">GitHub</Hyperlink>
+            <TextBlock Text="{Binding [CreatedBy]}" HorizontalAlignment="Center" Margin="0,10,0,16"/>
+            <Border Background="{StaticResource Surface}" CornerRadius="7" Padding="16,12" Width="288">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Path Width="18" Stroke="#CFD9E5" StrokeThickness="1.5" StrokeLineJoin="Round" VerticalAlignment="Center"
+                              Data="M8 3H2V16H15V10 M9 1H17V9 M17 1L7 11"/>
+                        <TextBlock Margin="12,0,0,0">
+                            <Hyperlink x:Name="Repository" NavigateUri="https://github.com/b0rnkilla/MechBay">GitHub</Hyperlink>
+                        </TextBlock>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,12">
+                        <Path Width="18" Stroke="#CFD9E5" StrokeThickness="1.4" StrokeLineJoin="Round" VerticalAlignment="Center"
+                              Data="M5 6H13V12A4 4 0 0 1 5 12Z M6 6V4A3 3 0 0 1 12 4V6 M9 9V16 M2 4L5 7 M16 4L13 7 M1 10H5 M13 10H17 M2 16L5 13 M16 16L13 13"/>
+                        <TextBlock Margin="12,0,0,0">
+                            <Hyperlink x:Name="Issues" NavigateUri="https://github.com/b0rnkilla/MechBay/issues"><Run Text="{Binding [IssueLink], Mode=OneWay}"/></Hyperlink>
+                        </TextBlock>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Path Width="18" Stroke="#CFD9E5" StrokeThickness="1.4" StrokeLineJoin="Round" VerticalAlignment="Center"
+                              Data="M2 5H13V10Q13 14 9 14H6Q2 14 2 10Z M13 6H15A2 2 0 0 1 15 10H13 M1 16H16 M5 1V3 M9 1V3"/>
+                        <TextBlock Margin="12,0,0,0">
+                            <Hyperlink x:Name="Coffee" NavigateUri="https://www.paypal.com/paypalme/b0rnkillafpv"><Run Text="{Binding [CoffeeLink], Mode=OneWay}"/></Hyperlink>
+                        </TextBlock>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <TextBlock TextAlignment="Center" TextWrapping="Wrap" Width="288" Margin="0,14,0,10">
+                <Run Foreground="#FFD26B" Text="★ "/><Run Text="{Binding [StarHint], Mode=OneWay}"/>
+            </TextBlock>
+            <TextBlock HorizontalAlignment="Center" Margin="0,0,0,18" FontSize="13">
+                <Hyperlink Foreground="{StaticResource Soft}" Click="ShowLicenses"><Run Text="{Binding [Licenses], Mode=OneWay}"/></Hyperlink>
             </TextBlock>
             <Button Content="{Binding [Close]}" IsCancel="True" Style="{StaticResource Primary}" MinWidth="124" HorizontalAlignment="Center"/>
         </StackPanel>

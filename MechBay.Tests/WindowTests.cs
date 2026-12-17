@@ -73,6 +73,7 @@ public sealed class WindowTests
                 Assert.Equal(6, reset.ModList.Columns[6].DisplayIndex);
                 Assert.Equal(128, reset.ModList.Columns[2].Width.Value);
                 reset.Close();
+                RenderReadme(temp.FullName);
                 app.Shutdown();
             }
             catch (Exception ex) { error = ex; }
@@ -82,6 +83,42 @@ public sealed class WindowTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(35)));
         Assert.Null(error);
+    }
+
+    /// <summary> Öffentliche Vorschau mit fiktiven Dateigrößen und Zuordnungen ohne Konto oder Benutzerpfade. </summary>
+    private static void RenderReadme(string root)
+    {
+        var home = Path.Combine(root, "preview");
+        var settings = TestGame.CreateSettings(home);
+        string mods = Game.DirectoryFor(settings.GameDirectory);
+        TestGame.AddManifests(mods);
+        var snapshot = Game.Scan(mods);
+        var vm = new MainViewModel(home);
+        var examples = snapshot.Mods.Select(m => m.Workshop ? m : m with
+        {
+            Bytes = m.Folder switch
+            {
+                "YetAnotherMechlab" => 7300000000L, "vonBiomes" => 21600000000L, "vonMissions" => 5100000000L,
+                "Cockpit_light" => 691200, "Better_AO" => 448000, _ => (long)m.Order * 437000
+            }
+        }).ToList();
+        vm.Open(settings, false, snapshot with { Mods = examples });
+        int id = 91000;
+        foreach (var mod in examples.Where(m => !m.Workshop && vm.Find(m.Folder)?.Source == null))
+        {
+            id++;
+            var file = new Release(id, id.ToString(), id.ToString(), id, mod.Name, mod.Version, "main", 1);
+            vm.Bind(file, new History(file.GroupId, DateTimeOffset.UtcNow, [file]), mod, true);
+        }
+        var window = new MainWindow(vm);
+        window.ConflictTab.IsChecked = true;
+        window.SelectPartner("Better_AO");
+        var visual = (FrameworkElement)window.Content;
+        visual.Measure(new(1450, 900));
+        visual.Arrange(new Rect(0, 0, 1450, 900));
+        visual.UpdateLayout();
+        Render(visual, "readme", 1450, 900);
+        window.Close();
     }
 
     private static void CheckLegacyLayout(string root)
@@ -139,10 +176,11 @@ public sealed class WindowTests
         Assert.Single(overview.Assets.Paths.Items.Cast<object>());
         Render(border, "pairs-" + language, 970, 568);
         overview.Close();
-        window.ShowUnchecked.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.Equal(5, window.ModList.Items.Count);
+        Assert.Contains(vm.Text["OffBadge"], Labels(visual));
+        window.SelectPartner("Cockpit_light");
         Assert.Equal(Visibility.Collapsed, panel.Relations.Visibility);
-        window.ShowUnchecked.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(Visibility.Collapsed, panel.Coverage.Visibility);
+        Assert.Equal(vm.Text["NoOverlap"], vm.Selected?.ConflictStatus);
         window.DetailTab.IsChecked = true;
         window.SelectPartner("YetAnotherMechlab");
     }
@@ -340,6 +378,8 @@ public sealed class WindowTests
         TextElement.SetFontSize(frame, about.FontSize);
         TextElement.SetFontFamily(frame, about.FontFamily);
         frame.Measure(new(364, double.PositiveInfinity));
+        frame.UpdateLayout();
+        frame.Measure(new(364, double.PositiveInfinity));
         int height = (int)Math.Ceiling(frame.DesiredSize.Height);
         frame.Arrange(new Rect(0, 0, 364, height));
         frame.UpdateLayout();
@@ -347,13 +387,27 @@ public sealed class WindowTests
         Assert.Contains("MechBay", labels);
         Assert.Contains($"{text["Version"]} {App.Version}", labels);
         Assert.Contains(text["CreatedBy"], labels);
+        Assert.Contains(text["IssueLink"], labels);
+        Assert.Contains(text["CoffeeLink"], labels);
+        Assert.Contains(text["Licenses"], labels);
         Assert.Contains(text["Close"], labels);
         Assert.Null(opened);
         Render(frame, "about-" + language, 364, height);
-        var request = new RequestNavigateEventArgs(about.Repository.NavigateUri, "") { RoutedEvent = Hyperlink.RequestNavigateEvent };
-        about.Repository.RaiseEvent(request);
-        Assert.True(request.Handled);
-        Assert.Equal("https://github.com/b0rnkilla/MechBay", opened);
+        void CheckLink(Hyperlink link, string target)
+        {
+            opened = null;
+            var request = new RequestNavigateEventArgs(link.NavigateUri, "") { RoutedEvent = Hyperlink.RequestNavigateEvent };
+            link.RaiseEvent(request);
+            Assert.True(request.Handled);
+            Assert.Equal(target, opened);
+        }
+        CheckLink(about.Repository, "https://github.com/b0rnkilla/MechBay");
+        CheckLink(about.Issues, "https://github.com/b0rnkilla/MechBay/issues");
+        CheckLink(about.Coffee, "https://www.paypal.com/paypalme/b0rnkillafpv");
+        var licenses = AboutWindow.ReadLicenses();
+        Assert.Contains("MechBay Personal Use License", licenses);
+        Assert.Contains("SharpCompress", licenses);
+        Assert.Contains("CommunityToolkit.Mvvm", licenses);
         about.Close();
     }
 

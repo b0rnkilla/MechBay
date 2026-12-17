@@ -109,8 +109,6 @@
                         <TextBlock Text="{Binding Summary}" Foreground="#C5D0DC"/>
                         <TextBlock Text="·" Margin="16,0,6,0" Style="{StaticResource Muted}"/>
                         <Button x:Name="ShowPairs" Style="{StaticResource SummaryLink}" Content="{Binding ConflictCount}" Click="OpenConflicts" ToolTip="{Binding Text[ConflictIntro]}"/>
-                        <TextBlock Text="·" Margin="6,0" Style="{StaticResource Muted}"/>
-                        <Button x:Name="ShowUnchecked" Style="{StaticResource SummaryLink}" Content="{Binding UncheckedCount}" Click="ToggleUnchecked" ToolTip="{Binding Text[ManifestHint]}"/>
                     </StackPanel>
                 </StackPanel>
             </Grid>

@@ -1,0 +1,70 @@
+MechBay Personal Use License
+
+Copyright (c) 2026 b0rnkilla. All rights reserved.
+Official repository: https://github.com/b0rnkilla/MechBay
+
+1. Scope
+
+This license covers the original MechBay source code, executable files,
+artwork and documentation to the extent that b0rnkilla owns the rights
+to them. Together these materials are called "MechBay" below.
+
+2. Permission for personal use
+
+You may download, install and run unmodified copies of MechBay on your
+own devices free of charge for your private, non-commercial use. You may
+also compile the unmodified source code locally for that purpose and keep
+private backup copies. This permission is personal, non-exclusive and
+non-transferable. Keep all copyright and license notices intact.
+
+You may use the controls provided by MechBay to manage your game and
+mods, change settings and create backups. You may create, edit and share
+your own mod profiles with other players for private play. Profiles may
+not include MechBay itself or materials you lack permission to share.
+
+3. Restrictions
+
+Unless you have prior express written permission from the rights holder,
+and subject to Sections 4 and 5, you may not:
+
+- use MechBay for commercial, business, professional or organizational
+  purposes, sell or rent it, or include it in any paid product or service
+- edit, modify, adapt or translate MechBay, change its source code or
+  binaries, or create derivative works
+- distribute, publish, upload, mirror, sublicense or otherwise supply
+  copies of all or part of MechBay to others, with or without payment,
+  whether modified or unmodified, including as part of a bundle
+- host or operate MechBay as a website, online service, network service
+  or remote application available to the public or to any third party,
+  even if access is limited to invited users.
+
+You may share links to the official repository and official releases.
+
+4. Reserved rights and exceptions
+
+All rights not expressly granted are reserved. Public access to the
+source code does not make MechBay open source. Nothing in this license
+limits rights that cannot be waived under applicable law, or separate
+rights granted under GitHub's applicable terms to use GitHub features
+such as viewing and forking a public repository within GitHub.
+
+5. Third-party materials
+
+Third-party components, including libraries and runtimes, remain subject
+to their own licenses. The restrictions above do not change those terms.
+See THIRD-PARTY-NOTICES.txt for acknowledgments and license information.
+This license grants no rights to the game, third-party mods, trademarks
+or external services.
+
+6. Warranty and liability
+
+MechBay is provided free of charge, as is, to the extent permitted by
+law. No guarantee is made of compatibility with any particular game,
+mod, save file or external service, error-free operation, continued
+availability, updates or support. Back up your game data before use.
+
+To the extent permitted by applicable law, the rights holder disclaims
+warranties and liability for damages arising from use of or inability
+to use MechBay. Nothing in this license excludes or limits liability for
+intentional misconduct, gross negligence, death or personal injury, or
+any other liability that cannot lawfully be excluded or limited.

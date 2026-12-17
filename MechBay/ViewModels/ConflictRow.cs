@@ -10,7 +10,6 @@ internal sealed partial record Row
     private string ConflictKey => Conflicts switch
     {
         null => Data.Local == null ? "Missing" : "Off",
-        { Total: 0 } => "NoManifest",
         { FullyOverridden: true } => "AllLost",
         { Overrides: > 0, Overridden: > 0 } => "BothWays",
         { Overrides: > 0 } => "Overrides",
@@ -22,7 +21,7 @@ internal sealed partial record Row
     public string NameColor => ConflictKey switch
     {
         "Overrides" => "#C5A3FF", "Overridden" => "#FFD56C", "BothWays" => "#FF9ACC",
-        "AllLost" => "#FF817B", "NoManifest" => "#92AEC9", "Off" => "#AAB4C0",
+        "AllLost" => "#FF817B", "Off" => "#AAB4C0",
         "Tied" => "#FFAD57", _ => "#EDF1F5"
     };
 
@@ -33,7 +32,7 @@ internal sealed partial record Row
         get
         {
             if (Conflicts == null || Conflicts.Pairs.Count == 0)
-                return Conflicts?.Total == 0 ? "?" : "–";
+                return "–";
             var counts = new List<string>();
             if (Conflicts.Overrides > 0)
                 counts.Add($"↑ {Conflicts.Overrides}");

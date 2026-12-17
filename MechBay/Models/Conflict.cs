@@ -39,5 +39,4 @@ internal sealed class ConflictReport
 {
     public Dictionary<string, ModConflicts> Mods { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<ConflictPair> Pairs { get; } = [];
-    public int Unchecked => Mods.Values.Count(m => m.Total == 0);
 }

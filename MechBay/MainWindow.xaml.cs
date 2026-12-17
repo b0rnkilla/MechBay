@@ -98,7 +98,7 @@ public partial class MainWindow : Window
         GermanMarker.Visibility = ShowIf(_vm.Config.Language == "de");
         BritishMarker.Visibility = ShowIf(_vm.Config.Language == "en");
         Filter.ItemsSource = new[] { T["All"], T["Updates"], T["Workshop"], T["Unlinked"], T["Off"],
-            T["WithConflicts"], T["Overrides"], T["Overridden"], T["AllLost"], T["NoManifest"] };
+            T["WithConflicts"], T["Overrides"], T["Overridden"], T["AllLost"] };
         Filter.SelectedIndex = _vm.Filter;
         Search.Text = _vm.Search;
         Placeholder.Visibility = ShowIf(Search.Text.Length == 0);
@@ -584,12 +584,6 @@ public partial class MainWindow : Window
     private void OpenConflicts(object sender, RoutedEventArgs e) => ShowConflicts();
 
     private void ShowConflicts() => new ConflictWindow(_vm) { Owner = this }.ShowDialog();
-
-    private void ToggleUnchecked(object sender, RoutedEventArgs e)
-    {
-        Search.Clear();
-        Filter.SelectedIndex = Filter.SelectedIndex == 9 ? 0 : 9;
-    }
 
     /// <summary> Nur wenn der gewünschte Partner ausgeblendet ist, die Filter zurücksetzen. </summary>
     internal void SelectPartner(string folder)

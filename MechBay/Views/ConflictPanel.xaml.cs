@@ -37,7 +37,7 @@ internal partial class ConflictPanel : UserControl
             Note.Text = "";
             return;
         }
-        Note.Text = row.Text[stats.Total == 0 ? "ManifestHint" : stats.Pairs.Count == 0 ? "ManifestOnly" : "ConflictHelp"];
+        Note.Text = row.Text[stats.Pairs.Count == 0 ? "ManifestOnly" : "ConflictHelp"];
         if (stats.Ties > 0)
             Note.Text += " " + row.Text["TieHelp"];
         if (stats.Total == 0)
