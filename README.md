@@ -6,7 +6,7 @@ MechBay ist ein Windows-Modmanager für *MechWarrior 5 Mercenaries*. Die erste T
 
 Beim ersten Start öffnet MechBay die Einstellungen. Später erreichst du sie über das Zahnrad oben rechts. Über die deutsche oder britische Flagge wählst du die Sprache direkt aus.
 
-Klicke in den Einstellungen auf **MechWarrior.exe auswählen** und wähle die Datei im Spielordner. MechBay prüft, ob der Unterordner `MW5Mercs\Mods` vorhanden ist, und übernimmt den Spielordner. Du kannst auch den Datei- oder Ordnerpfad direkt einfügen. Bestehende Pfade bleiben gültig. Oben rechts in den Einstellungen steht die MechBay-Version.
+Klicke in den Einstellungen auf **MechWarrior.exe auswählen** und wähle die Datei im Spielordner. MechBay prüft, ob der Unterordner `MW5Mercs\Mods` vorhanden ist, und übernimmt den Spielordner. Du kannst auch den Datei- oder Ordnerpfad direkt einfügen. Bestehende Pfade bleiben gültig. Über **Info** links neben den Flaggen findest du die MechBay-Version und den Link zum GitHub-Projekt.
 
 ### Zugriff auf den Spielordner
 

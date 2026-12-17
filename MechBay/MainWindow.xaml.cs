@@ -160,7 +160,7 @@ public partial class MainWindow : Window
     private async Task ConfigureAsync(Settings current, bool first)
     {
         var lang = new Texts(current.Language);
-        var sheet = new Sheet(this, lang[first ? "Welcome" : "Settings"], lang["Cancel"], 660, $"MechBay v{App.Version}");
+        var sheet = new Sheet(this, lang[first ? "Welcome" : "Settings"], lang["Cancel"], 660);
         sheet.Note(lang["Intro"]);
         var folder = sheet.Add(new TextBox { Text = current.GameDirectory });
         var folders = sheet.Add(new WrapPanel { Margin = new(0, 7, 0, 8) });
@@ -575,6 +575,12 @@ public partial class MainWindow : Window
             Report(ex);
             Close();
         }
+    }
+
+    private void OpenAbout(object sender, RoutedEventArgs e)
+    {
+        var about = new AboutWindow(T, url => Guard(() => Browse(url))) { Owner = this };
+        about.ShowDialog();
     }
 
     private async void Preferences(object sender, RoutedEventArgs e)

@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Navigation;
 using System.Collections.Concurrent;
 using System.IO.Compression;
 
@@ -54,6 +55,7 @@ public sealed class WindowTests
                     Render(visual, language, w, h);
                     CheckDialogs(vm, window, language);
                     CheckProfile(window, vm.Text, language);
+                    CheckAbout(window, vm.Text, language);
                 }
                 CheckTable(window, vm, visual);
                 CheckTransfers(window, temp.FullName);
@@ -259,6 +261,33 @@ public sealed class WindowTests
         Assert.Empty(MainWindow.CreateNexusInput(null).Text);
         Assert.Equal(Nexus.Page(1009), MainWindow.CreateNexusInput(vm.Find("MechWarriorVR")).Text);
         Assert.Equal(Nexus.Page(459), MainWindow.CreateNexusInput(vm.Find("YetAnotherMechlab")).Text);
+    }
+
+    private static void CheckAbout(MainWindow main, Texts text, string language)
+    {
+        Assert.Equal(text["About"], main.AboutButton.Content);
+        string? opened = null;
+        var about = new AboutWindow(text, url => opened = url);
+        var frame = (FrameworkElement)about.Content;
+        TextElement.SetForeground(frame, about.Foreground);
+        TextElement.SetFontSize(frame, about.FontSize);
+        TextElement.SetFontFamily(frame, about.FontFamily);
+        frame.Measure(new(364, double.PositiveInfinity));
+        int height = (int)Math.Ceiling(frame.DesiredSize.Height);
+        frame.Arrange(new Rect(0, 0, 364, height));
+        frame.UpdateLayout();
+        var labels = Labels(frame).ToList();
+        Assert.Contains("MechBay", labels);
+        Assert.Contains($"{text["Version"]} {App.Version}", labels);
+        Assert.Contains(text["CreatedBy"], labels);
+        Assert.Contains(text["Close"], labels);
+        Assert.Null(opened);
+        Render(frame, "about-" + language, 364, height);
+        var request = new RequestNavigateEventArgs(about.Repository.NavigateUri, "") { RoutedEvent = Hyperlink.RequestNavigateEvent };
+        about.Repository.RaiseEvent(request);
+        Assert.True(request.Handled);
+        Assert.Equal("https://github.com/b0rnkilla/MechBay", opened);
+        about.Close();
     }
 
     private static void CheckProfile(MainWindow owner, Texts text, string language)

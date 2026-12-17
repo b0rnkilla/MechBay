@@ -14,12 +14,7 @@
             <Border DockPanel.Dock="Top" Background="#1A1E25" Padding="19,11" BorderBrush="{StaticResource Edge}" BorderThickness="0,0,0,1">
                 <DockPanel>
                     <StackPanel Orientation="Horizontal" IsEnabled="{Binding CanManage}">
-                        <Viewbox Height="31" Margin="0,0,9,0">
-                            <Canvas Width="28" Height="31">
-                                <Path Fill="#FFA44B" Data="M14 0L27 7V23L14 31 1 23V7Z"/>
-                                <Path Fill="#191E25" Data="M4 8l6 3.5v7L4 15Z M24 8l-6 3.5v7l6-3.5Z M11 5h6v15l-3 6-3-6Z"/>
-                            </Canvas>
-                        </Viewbox>
+                        <Image Source="{StaticResource MechBayLogo}" Width="28" Height="31" Margin="0,0,9,0"/>
                         <TextBlock Text="MechBay" FontSize="21" FontWeight="Bold" Margin="0,0,27,0"/>
                         <Border BorderBrush="{StaticResource Amber}" BorderThickness="0,0,0,2" Padding="10,0" Margin="0,0,8,0">
                             <TextBlock FontWeight="SemiBold" Text="{Binding Text[Mods]}"/>
@@ -41,6 +36,7 @@
                                 <GradientStop Color="#12FFFFFF" Offset="1"/>
                             </LinearGradientBrush>
                         </StackPanel.Resources>
+                        <Button x:Name="AboutButton" Style="{StaticResource Nav}" Content="{Binding Text[About]}" Click="OpenAbout" Margin="0,0,7,0"/>
                         <Button x:Name="GermanButton" Click="SelectLanguage" Tag="de" Style="{StaticResource Language}"
                                 ToolTip="Deutsch" AutomationProperties.Name="Deutsch">
                             <Grid Height="30">

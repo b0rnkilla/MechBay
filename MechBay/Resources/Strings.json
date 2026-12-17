@@ -2,6 +2,8 @@
   "Mods":["Mods","Mods"],
   "Queue":["Downloads","Downloads"],
   "Profiles":["Profile","Profiles"],
+  "About":["Info","About"],
+  "CreatedBy":["Erstellt von b0rnkilla","Created by b0rnkilla"],
   "Settings":["Einstellungen","Settings"],
   "ConnectNxm":["nxm:// für MechBay aktivieren","Enable nxm:// for MechBay"],
   "DisconnectNxm":["nxm:// von MechBay lösen","Unregister MechBay from nxm://"],
