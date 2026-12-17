@@ -130,6 +130,46 @@ public sealed class ManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task QueuedLocalModStaysPendingUntilInstalledThenBecomesCurrent()
+    {
+        const string FOLDER = "UltraVisualAndWeatherV3";
+        var settings = TestGame.CreateSettings(_root);
+        var vm = new MainViewModel(_root);
+        vm.Open(settings, false);
+        var original = Tree(vm.Mods);
+        var group = TestGame.Catalog[1];
+        var file = group.Latest!;
+        vm.Bind(file, group, vm.Find(FOLDER)!.Local, false);
+        Assert.Equal("Pending", vm.Find(FOLDER)!.State);
+        Assert.Contains(vm.Queue, row => row.Data.Folder == FOLDER);
+        Assert.Equal(original, Tree(vm.Mods));
+
+        vm.Open(settings, true);
+        var entry = vm.Find(FOLDER)!;
+        Assert.Equal("Pending", entry.State);
+        Assert.Equal(file.VersionId, entry.Download!.VersionId);
+        string archive = TestGame.Package(_root, file);
+        using (var cancelled = new Installer(vm.Mods, _ => false))
+            await cancelled.PrepareAsync(archive, file, null, default);
+        Assert.Equal(original, Tree(vm.Mods));
+        Assert.Equal("Pending", vm.Find(FOLDER)!.State);
+
+        using var stage = new Installer(vm.Mods, _ => false);
+        await stage.PrepareAsync(archive, file, null, default);
+        string backup = vm.Install(stage, entry, file);
+        Assert.True(File.Exists(archive));
+        Assert.True(File.Exists(Path.Combine(backup, "Original", "mod.json")));
+        Assert.Equal("Current", vm.Find(FOLDER)!.State);
+        Assert.DoesNotContain(vm.Queue, row => row.Data.Folder == FOLDER);
+        vm.Open(settings, false);
+        var installed = vm.Find(FOLDER)!;
+        Assert.Equal("Current", installed.State);
+        Assert.Equal(file.Version, installed.Version);
+        Assert.Equal(entry.Local!.Order, installed.Local!.Order);
+        Assert.False(installed.Local.Enabled);
+    }
+
+    [Fact]
     public async Task InstallPreservesConfigOrderAndMetadata()
     {
         var vm = new MainViewModel(_root);

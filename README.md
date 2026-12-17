@@ -28,7 +28,9 @@ MechBay speichert den Schlüssel mit Windows-DPAPI für das aktuelle Konto versc
 
 ### Dateien verknüpfen
 
-Wähle die Mod oder **Mod hinzufügen** und füge eine Nexus-URL ein. Nach **Dateien laden** öffnet sich die Dateiauswahl. Dort zeigt **Im Browser öffnen** die vollständige Dateiliste der Mod im Standardbrowser. So kannst du bei Nexus die Angaben „Downloaded“ und „Date uploaded“ vergleichen, während der Dialog offen bleibt.
+Wähle die lokale Mod und klicke auf **Nexus-Datei zuordnen**. Kennt MechBay die Seite noch nicht, steht der Cursor direkt hinter `…/mods/`. Gib dort die ID ein oder füge die vollständige Nexus-URL ein. Über **Mod hinzufügen** kannst du wie bisher mit einem leeren Feld beginnen.
+
+Nach **Dateien laden** öffnet sich die Dateiauswahl. Dort zeigt **Im Browser öffnen** die vollständige Dateiliste der Mod im Standardbrowser. So kannst du bei Nexus die Angaben „Downloaded“ und „Date uploaded“ vergleichen, während der Dialog offen bleibt.
 
 MechBay verwendet eine übergebene `file_id` als Auswahlhilfe. Prüfe Hauptdatei oder Variante, Version und lokalen Ordner. Bestätige die bereits installierte Version nur, wenn du sie kennst. Andernfalls wird die gewählte Datei vorgemerkt. Ein bloßer Vergleich der Versionsbezeichnungen wäre bei vielen Mods unzuverlässig.
 
@@ -40,10 +42,14 @@ Die Updateprüfung vergleicht die Reihenfolge der Dateiversionen innerhalb derse
 
 ### Kostenlose Downloads
 
+**Vorgemerkt** bedeutet, dass eine konkrete Zieldatei in der Warteschlange steht. Die Zahl der Updates zählt nur Einträge im Status **Update**. Das Öffnen von **Downloads** startet keinen Download. Ohne Schreibfreigabe kannst du die Nexus-Seite aufrufen und mit dem Browser herunterladen. Das Archiv bleibt am Speicherort deines Browsers.
+
 1. Schließe Spiel und Load Order Configurator. Erlaube Änderungen nur, wenn du tatsächlich installieren willst.
-2. Öffne **Downloads** und wähle die Datei. Über **Auf Nexus öffnen** gelangst du zur Downloadseite.
+2. Öffne **Downloads**, wähle eine Datei und klicke auf **Download bestätigen**. Über **Auf Nexus öffnen** gelangst du zur Downloadseite.
 3. Lade das Archiv im Browser herunter und wähle es in MechBay aus. Alternativ kann MechBay in den Einstellungen auf Wunsch `nxm://` für das Windows-Benutzerkonto registrieren, falls das Protokoll frei ist. Diese Zuordnung gilt für alle Spiele und bleibt auch nach dem Schließen aktiv. Über **nxm:// von MechBay lösen** kannst du sie wieder entfernen. MechBay verarbeitet nur zum offenen Dialog passende MW5-Links. Lass den Dialog während **Mod manager download** offen. Eine bestehende Belegung durch Vortex oder andere Programme bleibt bestehen.
-4. Kontrolliere Archiv, Dateiversion und Ziel vor der Bestätigung. Neue Mods werden deaktiviert installiert. Eine bestehende Installation behält ihre Priorität, Aktivierung und ihr Verzeichnis `Config`.
+4. MechBay entpackt das Archiv zunächst in einen temporären Ordner unter `MW5Mercs\.MechBay`. Kontrolliere Archiv, Dateiversion und Ziel. Erst nach **Installieren** übernimmt MechBay die Mod in `MW5Mercs\Mods`. Neue Mods werden deaktiviert installiert. Eine bestehende Installation behält ihre Priorität, Aktivierung und ihr Verzeichnis `Config`.
+
+Bei der Übernahme über `nxm://` liegt das Archiv nur vorübergehend unter `%LOCALAPPDATA%\MechBay\Installations`. MechBay entfernt diese temporäre Datei auch beim Abbrechen. Nach erfolgreicher Installation verschwindet die Vormerkung. Die neueste bekannte Version einer nicht fixierten Dateireihe erhält den Status **Aktuell**.
 
 Beim manuellen Import musst du die Identität des Archivs selbst bestätigen. Die Größenprüfung und die lokal berechnete SHA-256-Prüfsumme allein belegen die Herkunft nicht. Installiere nur vertrauenswürdige Mods. Ausführbare Zusatzprogramme, mehrere Modordner in einer Datei und komplexe Installationen mit Plugins unterstützt der erste Installer nicht. Unterstützt werden ZIP, 7z und RAR mit einem einzelnen Modordner, `mod.json` und mindestens einer PAK-Datei. Ein anderer Zielordner als der zugeordnete wird nicht überschrieben.
 

@@ -16,6 +16,9 @@ internal sealed class Nexus(HttpClient client, string key)
     /// <summary> Kontoseite für die persönliche Schlüsselverwaltung im Standardbrowser. </summary>
     public const string API_KEYS_PAGE = "https://www.nexusmods.com/settings/api-keys";
 
+    /// <summary> Gemeinsamer Anfang der MW5-Modseiten für die manuelle Eingabe der ID. </summary>
+    public const string MOD_PAGE_PREFIX = $"https://www.nexusmods.com/{GAME}/mods/";
+
     /// <summary> Übergibt den API-Key nur an Nexus. Der CDN-Abruf erhält ausschließlich die signierte Adresse. </summary>
     public async Task DownloadAsync(Nxm ticket, Release file, string path, IProgress<long> progress, CancellationToken token)
     {
@@ -53,7 +56,7 @@ internal sealed class Nexus(HttpClient client, string key)
     }
 
     /// <summary> Kanonische MW5-Modseite. </summary>
-    public static string Page(int id) => $"https://www.nexusmods.com/{GAME}/mods/{id}";
+    public static string Page(int id) => $"{MOD_PAGE_PREFIX}{id}";
 
     /// <summary> Dateiliste zum Vergleich der Download- und Upload-Daten ohne Vorauswahl eines Downloads. </summary>
     public static string FilesPage(int id) => $"{Page(id)}?tab=files";

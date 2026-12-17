@@ -232,11 +232,34 @@ public partial class MainWindow : Window
             Dispatcher.InvokeAsync(() => RunAsync(_vm.CheckAsync), DispatcherPriority.Background);
     }
 
+    /// <summary> Bei unbekannten lokalen Mods kann die ID direkt hinter dem letzten Schrägstrich ergänzt werden. </summary>
+    internal static TextBox CreateNexusInput(Entry? current)
+    {
+        int id = current?.Source?.ModId ?? Game.Suggestion(current?.Folder ?? "");
+        if (id > 0)
+            return new TextBox { Text = Nexus.Page(id) };
+        if (current?.Local is not { Workshop: false })
+            return new TextBox();
+
+        var input = new TextBox { Text = Nexus.MOD_PAGE_PREFIX, CaretIndex = Nexus.MOD_PAGE_PREFIX.Length };
+        input.Loaded += (_, _) => input.Focus();
+        DataObject.AddPastingHandler(input, (sender, args) =>
+        {
+            if (input.Text != Nexus.MOD_PAGE_PREFIX || args.DataObject.GetData(DataFormats.UnicodeText) is not string url ||
+                !Nexus.TryParse(url, out _, out _))
+                return;
+
+            args.CancelCommand();
+            input.Text = url.Trim();
+            input.CaretIndex = input.Text.Length;
+        });
+        return input;
+    }
+
     private async Task AddAsync(Entry? current, CancellationToken token)
     {
         var sheet = new Sheet(this, T["Add"], T["Cancel"]);
-        int id = current?.Source?.ModId ?? Game.Suggestion(current?.Folder ?? "");
-        var input = sheet.Add(new TextBox { Text = id == 0 ? "" : Nexus.Page(id) }, "Nexus URL");
+        var input = sheet.Add(CreateNexusInput(current), "Nexus URL");
         var error = sheet.Note(T["BadUrl"]);
         error.Visibility = Visibility.Collapsed;
         int mod = 0, requested = 0;

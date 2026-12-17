@@ -22,6 +22,7 @@ public sealed class WindowTests
                 app.InitializeComponent();
                 var vm = new MainViewModel(temp.FullName);
                 vm.Open(TestGame.CreateSettings(temp.FullName), false);
+                CheckNexusInput(vm);
                 var window = new MainWindow(vm);
                 var visual = (FrameworkElement)window.Content;
                 foreach (string language in new[] { "de", "en" })
@@ -54,6 +55,29 @@ public sealed class WindowTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(20)));
         Assert.Null(error);
+    }
+
+    private static void CheckNexusInput(MainViewModel vm)
+    {
+        var local = vm.Find("vonBiomes");
+        var input = MainWindow.CreateNexusInput(local);
+        Assert.Equal("https://www.nexusmods.com/mechwarrior5mercenaries/mods/", input.Text);
+        Assert.Equal(input.Text.Length, input.CaretIndex);
+        Assert.False(Nexus.TryParse(input.Text, out _, out _));
+        input.SelectedText = "178";
+        Assert.Equal(Nexus.Page(178), input.Text);
+
+        var pasted = MainWindow.CreateNexusInput(local);
+        string url = Nexus.FilesPage(139) + "&file_id=1234";
+        var data = new DataObject(DataFormats.UnicodeText, $" {url} ");
+        pasted.RaiseEvent(new DataObjectPastingEventArgs(data, false, DataFormats.UnicodeText));
+        Assert.Equal(url, pasted.Text);
+        Assert.True(Nexus.TryParse(pasted.Text, out int mod, out int file));
+        Assert.Equal(139, mod);
+        Assert.Equal(1234, file);
+        Assert.Empty(MainWindow.CreateNexusInput(null).Text);
+        Assert.Equal(Nexus.Page(1009), MainWindow.CreateNexusInput(vm.Find("MechWarriorVR")).Text);
+        Assert.Equal(Nexus.Page(459), MainWindow.CreateNexusInput(vm.Find("YetAnotherMechlab")).Text);
     }
 
     private static void CheckDialogs(MainViewModel vm, Window owner, string language)
