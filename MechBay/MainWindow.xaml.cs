@@ -160,7 +160,6 @@ public partial class MainWindow : Window
     {
         var lang = new Texts(current.Language);
         var sheet = new Sheet(this, lang[first ? "Welcome" : "Settings"], lang["Cancel"], 660, $"MechBay v{App.Version}");
-        var languages = sheet.Add(new ComboBox { ItemsSource = new[] { "Deutsch", "English" }, SelectedIndex = current.Language == "en" ? 1 : 0 });
         sheet.Note(lang["Intro"]);
         var folder = sheet.Add(new TextBox { Text = current.GameDirectory });
         var folders = sheet.Add(new WrapPanel { Margin = new(0, 7, 0, 8) });
@@ -236,7 +235,7 @@ public partial class MainWindow : Window
             throw new InvalidOperationException(lang["WrongPath"]);
         if (change != null)
             Storage.SetKey(change);
-        var config = new Settings(languages.SelectedIndex == 1 ? "en" : "de", path, automatic.IsChecked == true);
+        var config = current with { GameDirectory = path, CheckOnStartup = automatic.IsChecked == true };
         await LoadAsync(config, write.IsChecked == true);
     }
 

@@ -157,7 +157,7 @@ internal partial class DownloadWindow : Window
             Phase.Foreground = Brushes.LightSalmon;
             Note(Description, preparing ? ArchiveError(ex) : _owner.ErrorText(ex));
             Note(Advice, null);
-            bool structural = preparing && ex is InvalidDataException { Message: "ArchiveFolder" or "ExtraFiles" or "MissingPak" or "mod.json" or "FolderMismatch" };
+            bool structural = preparing && ex is InvalidDataException { Message: "ArchiveFolder" or "MissingPak" or "mod.json" or "FolderMismatch" };
             ShowArchive(structural ? T["ManualAdvice"] : preparing ? T["UnsafeArchive"] : T["RetryArchive"]);
         }
         finally
@@ -172,7 +172,7 @@ internal partial class DownloadWindow : Window
 
     private string ArchiveError(Exception ex) => ex switch
     {
-        InvalidDataException { Message: "DigestMismatch" or "ArchiveFolder" or "ExtraFiles" or "MissingPak" or "FolderMismatch" } => T[ex.Message],
+        InvalidDataException { Message: "DigestMismatch" or "ArchiveFolder" or "MissingPak" or "FolderMismatch" } => T[ex.Message],
         InvalidDataException { Message: "Archive size" } => T["SizeMismatch"],
         IOException or UnauthorizedAccessException => _owner.ErrorText(ex),
         _ => T["WrongArchive"]

@@ -75,7 +75,9 @@ Im Downloadfenster siehst du die geladene Datenmenge und den Fortschritt. Nach d
 
 MechBay speichert eigene Downloads unter `%LOCALAPPDATA%\MechBay\Installations\<Kennung>\Downloads`. Unvollständige Übertragungen und nach erfolgreicher Installation nicht mehr benötigte Archive werden entfernt. Bleibt ein vollständig geladenes Archiv nach einem Fehler oder Abbruch übrig, findest du es über **Downloadordner öffnen** im Ergebnisfenster und in den Einstellungen. Manuell ausgewählte Archive bleiben immer an ihrem ursprünglichen Speicherort.
 
-Beim manuellen Import musst du die Identität des Archivs selbst bestätigen. MechBay vergleicht die Datei intern mit der Prüfsumme eines importierten Profils, sofern vorhanden. Installiere nur vertrauenswürdige Mods. Ausführbare Zusatzprogramme, mehrere Modordner in einer Datei und komplexe Installationen mit Plugins unterstützt der erste Installer nicht. Unterstützt werden ZIP, 7z und RAR mit einem einzelnen Modordner, `mod.json` und mindestens einer PAK-Datei. Ein anderer Zielordner als der zugeordnete wird nicht überschrieben.
+MechBay sucht in ZIP-, 7z- und RAR-Archiven nach einem eindeutigen Modordner mit `mod.json` und mindestens einer `.pak`-Datei unter `Paks`. Der Modordner darf auch in einem weiteren Unterordner liegen. Beilagen wie eine README neben dem Modordner werden ignoriert. Dateien im Modordner bleiben erhalten, einschließlich Unterordnern und Zusatzdateien in `Resources`.
+
+Die Strukturprüfung gibt keine Auskunft über Spielversion, DLC-Kompatibilität oder Konflikte mit anderen Mods. Beim manuellen Import musst du die Identität des Archivs selbst bestätigen. MechBay vergleicht die Datei intern mit der Prüfsumme eines importierten Profils, sofern vorhanden. Installiere nur vertrauenswürdige Mods. Archive mit mehreren Mods, unsicheren Pfaden oder ausführbaren Zusatzprogrammen werden abgelehnt. Ein anderer Zielordner als der zugeordnete wird nicht überschrieben.
 
 ### Sicherungen
 

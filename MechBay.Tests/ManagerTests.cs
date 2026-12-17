@@ -233,11 +233,67 @@ public sealed class ManagerTests : IDisposable
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("MW5Mercs/Mods/")]
+    [InlineData("TTRulez3_Beta0_8/")]
+    public async Task InstallsOnlyTheModFolderWithAllItsResources(string prefix)
+    {
+        const string FOLDER = "TTRulezAIMod3";
+        const string README = "TTRulez3_README.txt";
+        var settings = TestGame.CreateSettings(_root);
+        string mods = Game.DirectoryFor(settings.GameDirectory);
+        string destination = Path.Combine(mods, FOLDER);
+        Directory.CreateDirectory(destination);
+        Storage.Write(Path.Combine(destination, "mod.json"), new { displayName = FOLDER, defaultLoadOrder = 6 });
+        var vm = new MainViewModel(_root);
+        vm.Open(settings, true);
+
+        string path = Path.Combine(_root, "sample.zip");
+        string[] files = ["Paks/TTRulezAIMod3.pak", "Resources/Icon128.png", "Resources/gui_config.ini",
+            "Resources/mechs.json", "Resources/Readme.md", "Resources/ChangeLog_ReadMe/notes.txt"];
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            void Add(string name, string content)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+                writer.Write(content);
+            }
+            Add(README, "Documentation");
+            string folder = prefix + FOLDER + "/";
+            Add(folder + "mod.json", """{"displayName":"TTRulezAIMod3","version":"0.8","defaultLoadOrder":9}""");
+            foreach (string file in files)
+                Add(folder + file, file);
+            if (prefix.Length > 0)
+                Add(prefix + "Changelog.txt", "Documentation alongside the mod");
+        }
+
+        var fileInfo = new Release(269, "2691", "90007", 90007, "TTRulez3_Beta0_8", "0.8", "main", 1, new FileInfo(path).Length);
+        vm.Bind(fileInfo, new History(fileInfo.GroupId, DateTimeOffset.UtcNow, [fileInfo]), vm.Find(FOLDER)!.Local, false);
+        using (var installer = new Installer(mods, _ => false))
+        {
+            await installer.PrepareAsync(path, fileInfo, null, default);
+            Assert.Equal(FOLDER, installer.Folder);
+            Assert.Equal("Pending", vm.Find(FOLDER)!.State);
+            await vm.InstallAsync(installer, vm.Find(FOLDER)!, fileInfo);
+        }
+        Assert.Equal("Current", vm.Find(FOLDER)!.State);
+        Assert.Equal("6", vm.Find(FOLDER)!.Priority);
+        foreach (string file in files)
+            Assert.Equal(file, File.ReadAllText(Path.Combine(destination, file)));
+        Assert.Empty(Directory.GetFiles(settings.GameDirectory, README, SearchOption.AllDirectories));
+        Assert.Empty(Directory.GetFiles(settings.GameDirectory, "Changelog.txt", SearchOption.AllDirectories));
+        using var original = ZipFile.OpenRead(path);
+        Assert.NotNull(original.GetEntry(README));
+    }
+
+    [Theory]
     [InlineData("../bad.txt")]
     [InlineData(@"..\bad.txt")]
     [InlineData("C:/absolute.txt")]
     [InlineData("CoolMod/extra.exe")]
     [InlineData("CoolMod/extra.dll")]
+    [InlineData("README.txt.exe")]
+    [InlineData("mod.json")]
     [InlineData("Other/mod.json")]
     [InlineData("CoolMod/file.txt:hidden")]
     [InlineData("CoolMod/. /trick")]

@@ -100,6 +100,10 @@ internal sealed class Installer : IDisposable
                 Path.GetExtension(output).ToLowerInvariant() is ".exe" or ".dll" or ".bat" or ".cmd" or ".ps1" or ".lnk" or ".com" or ".msi" or ".vbs" or ".scr" or ".url")
                 throw new InvalidDataException(key);
 
+            // Lose Beilagen wie READMEs überspringen. Eine mod.json im Archivstamm muss als solche erkennbar bleiben.
+            if (!key.Contains('\\') && !key.Equals("mod.json", StringComparison.OrdinalIgnoreCase))
+                return;
+
             Directory.CreateDirectory(Path.GetDirectoryName(output)!);
             using var source = open();
             using var file = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -116,14 +120,11 @@ internal sealed class Installer : IDisposable
         string[] manifests = Directory.GetFiles(_work, "mod.json", SearchOption.AllDirectories);
         if (manifests.Length != 1)
             throw new InvalidDataException("mod.json");
+        // Nur dieser Ordner wird installiert. Andere Beilagen bleiben im temporären Arbeitsverzeichnis.
         Source = Path.GetDirectoryName(manifests[0])!;
         Folder = Path.GetFileName(Source);
-        string relative = Path.GetRelativePath(_work, Source);
-        if (!Game.ValidName(Folder) || relative == "." || Folder.Equals("Mods", StringComparison.OrdinalIgnoreCase) ||
-            (relative.Contains('\\') && !relative.StartsWith(@"MW5Mercs\Mods\", StringComparison.OrdinalIgnoreCase) && !relative.StartsWith(@"Mods\", StringComparison.OrdinalIgnoreCase)))
+        if (Source == _work || !Game.ValidName(Folder) || Folder.Equals("Mods", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("ArchiveFolder");
-        if (Directory.EnumerateFiles(_work, "*", SearchOption.AllDirectories).Any(f => !f.StartsWith(Source + "\\", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("ExtraFiles");
         if (!Directory.Exists(Path.Combine(Source, "Paks")) || !Directory.EnumerateFiles(Path.Combine(Source, "Paks"), "*.pak", SearchOption.AllDirectories).Any())
             throw new InvalidDataException("MissingPak");
         Name = Storage.Object(manifests[0])["displayName"]?.ToString() ?? throw new InvalidDataException("displayName");

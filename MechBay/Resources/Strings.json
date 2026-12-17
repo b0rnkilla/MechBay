@@ -142,7 +142,6 @@
   "CleanupFailed":["Die Installation war erfolgreich. Das heruntergeladene Archiv konnte nicht entfernt werden.","Installation succeeded. The downloaded archive could not be removed."],
   "NetworkError":["Die Verbindung zu Nexus ist fehlgeschlagen. Versuche es später erneut.","Could not connect to Nexus. Try again later."],
   "ArchiveFolder":["Archiv nicht geeignet. Der Modordner liegt an einer unerwarteten Stelle im Archiv.","Unsupported archive layout. The mod folder is in an unexpected location."],
-  "ExtraFiles":["Archiv nicht geeignet. Es enthält zusätzliche Dateien außerhalb des Modordners.","Unsupported archive layout. The archive contains files outside the mod folder."],
   "MissingPak":["Archiv nicht geeignet. Im Unterordner Paks fehlt eine .pak-Datei.","Unsupported archive. No .pak file was found in the Paks folder."],
   "FolderMismatch":["Der Modordner im Archiv hat einen anderen Namen als der zugeordnete Modordner.","The mod folder in the archive has a different name from the linked folder."],
   "DigestMismatch":["Die Datei stimmt nicht mit dem importierten Profil überein. Die Installation wurde gestoppt.","The file does not match the imported profile. Installation stopped."],
