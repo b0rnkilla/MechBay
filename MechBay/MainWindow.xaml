@@ -1,5 +1,5 @@
 <Window x:Class="MechBay.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Style="{StaticResource WindowStyle}" Title="MechBay – MW5 Mod Manager" Width="1190" Height="818" MinWidth="935" MinHeight="650" WindowStartupLocation="CenterScreen">
+        Style="{StaticResource WindowStyle}" Title="MechBay – MW5 Mod Manager" xmlns:local="clr-namespace:MechBay" Width="1360" Height="818" MinWidth="935" MinHeight="650" WindowStartupLocation="CenterScreen">
     <DockPanel Background="{StaticResource Paper}">
         <Border DockPanel.Dock="Bottom" Background="#191E25" Padding="16,9" BorderBrush="{StaticResource Edge}" BorderThickness="0,1,0,0">
             <DockPanel>
@@ -11,7 +11,7 @@
         <DockPanel x:Name="Workspace">
             <Border DockPanel.Dock="Top" Background="#1A1E25" Padding="19,11" BorderBrush="{StaticResource Edge}" BorderThickness="0,0,0,1">
                 <DockPanel>
-                    <StackPanel Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal" IsEnabled="{Binding CanManage}">
                         <Viewbox Height="31" Margin="0,0,9,0">
                             <Canvas Width="28" Height="31">
                                 <Path Fill="#FFA44B" Data="M14 0L27 7V23L14 31 1 23V7Z"/>
@@ -68,7 +68,7 @@
                                 <Border x:Name="BritishMarker" Height="2" VerticalAlignment="Bottom" Background="{StaticResource Amber}"/>
                             </Grid>
                         </Button>
-                        <Button Click="Preferences" Style="{StaticResource Nav}" ToolTip="{Binding Text[Settings]}" AutomationProperties.Name="{Binding Text[Settings]}" FontFamily="Segoe MDL2 Assets" FontSize="17" Content="&#xE713;" Margin="7,0,0,0"/>
+                        <Button IsEnabled="{Binding CanManage}" Click="Preferences" Style="{StaticResource Nav}" ToolTip="{Binding Text[Settings]}" AutomationProperties.Name="{Binding Text[Settings]}" FontFamily="Segoe MDL2 Assets" FontSize="17" Content="&#xE713;" Margin="7,0,0,0"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -105,16 +105,22 @@
             </Grid>
             <Border DockPanel.Dock="Top" Background="{StaticResource Paper}" BorderBrush="{StaticResource Edge}" BorderThickness="0,1,0,1" Padding="17,13">
                 <DockPanel>
-                    <Grid Width="193">
+                    <Grid Width="160">
                         <TextBox x:Name="Search" TextChanged="SearchChanged" Padding="31,5,6,5" AutomationProperties.Name="{Binding Text[Search]}"/>
                         <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Margin="9,0" IsHitTestVisible="False" Style="{StaticResource Muted}"/>
                         <TextBlock x:Name="Placeholder" Text="{Binding Text[Search]}" Margin="33,0,0,0" IsHitTestVisible="False" Style="{StaticResource Muted}"/>
                     </Grid>
-                    <ComboBox x:Name="Filter" Width="155" Margin="9,0" SelectionChanged="FilterChanged" AutomationProperties.Name="{Binding Text[State]}"/>
-                    <Button Content="{Binding Text[Check]}" Click="Check"/>
-                    <Button Style="{StaticResource Nav}" FontFamily="Segoe MDL2 Assets" Content="&#xE72C;" AutomationProperties.Name="{Binding Text[Reload]}" ToolTip="{Binding Text[Reload]}" Click="Rescan" Margin="6,0"/>
-                    <Button Style="{StaticResource Primary}" HorizontalAlignment="Right" Click="Add">
+                    <ComboBox x:Name="Filter" Width="148" Margin="9,0" SelectionChanged="FilterChanged" AutomationProperties.Name="{Binding Text[State]}"/>
+                    <Button IsEnabled="{Binding CanManage}" Content="{Binding Text[Check]}" Click="Check"/>
+                    <Button Style="{StaticResource Nav}" FontFamily="Segoe MDL2 Assets" Content="&#xE72C;" AutomationProperties.Name="{Binding Text[Reload]}" ToolTip="{Binding Text[Reload]}" IsEnabled="{Binding CanManage}" Click="Rescan" Margin="6,0"/>
+                    <Button DockPanel.Dock="Right" IsEnabled="{Binding CanManage}" Style="{StaticResource Primary}" Click="Add">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="＋" Margin="0,0,6,0"/><TextBlock Text="{Binding Text[Add]}"/></StackPanel>
+                    </Button>
+                    <Button x:Name="OpenMods" HorizontalAlignment="Right" Click="OpenModsFolder" ToolTip="{Binding Mods}" Margin="8,0,10,0" Padding="11,8">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource FolderShape}" Stroke="{StaticResource Amber}" StrokeThickness="1.4" StrokeLineJoin="Round" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding Text[OpenMods]}"/>
+                        </StackPanel>
                     </Button>
                 </DockPanel>
             </Border>
@@ -153,41 +159,70 @@
                         <Border Background="#252E39" Padding="12" CornerRadius="6" Margin="0,7,0,10">
                             <TextBlock TextWrapping="Wrap" Text="{Binding Selected.Hint}" FontSize="13" Foreground="#D2E0EF"/>
                         </Border>
-                        <Button x:Name="Action" Click="RowAction" Margin="0,4" Style="{StaticResource Primary}"/>
-                        <Button x:Name="Rebind" Click="ChangeLink" Content="{Binding Text[Replace]}" Margin="0,4"/>
-                        <Button x:Name="Pin" Click="TogglePin" Margin="0,4"/>
-                        <Button x:Name="Edit" Click="EditMod" Content="{Binding Text[Edit]}" Style="{StaticResource Nav}"/>
-                        <Button x:Name="Unlink" Click="RemoveLink" Content="{Binding Text[Unlink]}" Style="{StaticResource Nav}"/>
+                        <StackPanel IsEnabled="{Binding CanManage}">
+                            <Button x:Name="Action" Click="RowAction" Margin="0,4" Style="{StaticResource Primary}"/>
+                            <Button x:Name="Rebind" Click="ChangeLink" Content="{Binding Text[Replace]}" Margin="0,4"/>
+                            <Button x:Name="Pin" Click="TogglePin" Margin="0,4"/>
+                            <Button x:Name="Activation" Click="ToggleActivation" Style="{StaticResource Nav}"/>
+                            <Button x:Name="Unlink" Click="RemoveLink" Content="{Binding Text[Unlink]}" Style="{StaticResource Nav}"/>
+                    </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </Border>
-            <Grid>
-                <Grid.RowDefinitions><RowDefinition Height="39"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                <Grid Background="#191E25">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="65"/><ColumnDefinition Width="*"/><ColumnDefinition Width="135"/><ColumnDefinition Width="155"/></Grid.ColumnDefinitions>
-                    <TextBlock Style="{StaticResource Muted}" HorizontalAlignment="Center" Text="LO"/>
-                    <TextBlock Style="{StaticResource Muted}" Grid.Column="1" Text="Mod"/>
-                    <TextBlock Style="{StaticResource Muted}" Grid.Column="2" Text="{Binding Text[Local]}"/>
-                    <TextBlock Style="{StaticResource Muted}" Grid.Column="3" Text="{Binding Text[State]}"/>
+            <DockPanel>
+                <Border DockPanel.Dock="Bottom" Background="#27251F" BorderBrush="#60452D" BorderThickness="0,1,0,0"
+                        Padding="14,9" Visibility="{Binding HasOrderChanges, Converter={StaticResource Visible}}">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{Binding Text[Save]}" Click="SaveOrder" ToolTip="{Binding Text[Readme]}"/>
+                        <Button DockPanel.Dock="Right" Margin="8,0" Content="{Binding Text[Discard]}" Click="DiscardOrder"/>
+                        <TextBlock Text="{Binding OrderCaption}" FontWeight="SemiBold" Foreground="{StaticResource Amber}"/>
+                    </DockPanel>
+                </Border>
+                <Border DockPanel.Dock="Left" Width="38" Background="#191E25" BorderBrush="{StaticResource Edge}" BorderThickness="0,0,1,0">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Top" Style="{StaticResource Nav}" Height="39" Padding="0" Click="ResetColumns"
+                                ToolTip="{Binding Text[ResetColumns]}" AutomationProperties.Name="{Binding Text[ResetColumns]}">
+                            <Path Data="M0,1 H15 V14 H0 Z M5,1 V14 M10,1 V14" Stroke="{StaticResource Soft}" StrokeThickness="1.2"/>
+                        </Button>
+                        <Grid Margin="0,10" Background="Transparent" ToolTip="{Binding DragHelp}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="10*" MaxHeight="118"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="12*" MaxHeight="140"/>
+                            </Grid.RowDefinitions>
+                            <Viewbox VerticalAlignment="Top" StretchDirection="DownOnly">
+                                <StackPanel>
+                                    <Path Data="M0,6 L6,0 12,6 M0,11 L6,5 12,11" Stroke="{StaticResource Amber}" StrokeThickness="1.8" HorizontalAlignment="Center"/>
+                                    <Grid Margin="0,10,0,0" HorizontalAlignment="Center">
+                                        <Grid.LayoutTransform><RotateTransform Angle="-90"/></Grid.LayoutTransform>
+                                        <TextBlock Text="{Binding Text[HighPriority]}" Foreground="{StaticResource Amber}" FontWeight="SemiBold" FontSize="12" TextTrimming="None"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Viewbox>
+                            <Border Grid.Row="1" Width="2" Margin="0,4" CornerRadius="1">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#B67E48"/><GradientStop Color="#414752" Offset=".55"/><GradientStop Color="#718396" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <Viewbox Grid.Row="2" VerticalAlignment="Bottom" StretchDirection="DownOnly">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10" HorizontalAlignment="Center">
+                                        <Grid.LayoutTransform><RotateTransform Angle="-90"/></Grid.LayoutTransform>
+                                        <TextBlock Text="{Binding Text[LowPriority]}" Foreground="{StaticResource Soft}" FontWeight="SemiBold" FontSize="12" TextTrimming="None"/>
+                                    </Grid>
+                                    <Path Data="M0,0 L6,6 12,0 M0,5 L6,11 12,5" Stroke="{StaticResource Soft}" StrokeThickness="1.8" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Viewbox>
+                        </Grid>
+                    </DockPanel>
+                </Border>
+                <Grid>
+                    <local:ModTable x:Name="ModList" ItemsSource="{Binding Visible}" SelectedItem="{Binding Selected,Mode=TwoWay}" SelectionChanged="RowSelected"/>
+                    <TextBlock x:Name="Empty" HorizontalAlignment="Center" Text="{Binding Text[None]}" Style="{StaticResource Muted}" IsHitTestVisible="False"/>
                 </Grid>
-                <ListBox Grid.Row="1" Name="ModList" ItemsSource="{Binding Visible}" SelectedItem="{Binding Selected,Mode=TwoWay}" SelectionChanged="RowSelected" VirtualizingPanel.VirtualizationMode="Recycling">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Opacity="{Binding Opacity}" ToolTip="{Binding Data.Folder}">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="52"/><ColumnDefinition Width="*"/><ColumnDefinition Width="135"/><ColumnDefinition Width="130"/></Grid.ColumnDefinitions>
-                                <TextBlock Foreground="{StaticResource Soft}" Text="{Binding Data.Priority}" Margin="4,0,0,0"/>
-                                <DockPanel Grid.Column="1">
-                                    <TextBlock Text="{Binding Glyph}" Foreground="{StaticResource Soft}" FontFamily="Segoe MDL2 Assets" Margin="0,0,10,0"/>
-                                    <TextBlock Text="{Binding Data.Name}" FontWeight="SemiBold" Margin="0,0,8,0"/>
-                                </DockPanel>
-                                <TextBlock Grid.Column="2" Text="{Binding Data.Version}" ToolTip="{Binding Data.Version}" Foreground="#CCD5DE" Margin="0,0,10,0"/>
-                                <TextBlock Grid.Column="3" Foreground="{Binding Color}" Text="{Binding Label}" FontWeight="SemiBold"/>
-                            </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-                <TextBlock Grid.Row="1" x:Name="Empty" HorizontalAlignment="Center" Text="{Binding Text[None]}" Style="{StaticResource Muted}" IsHitTestVisible="False"/>
-            </Grid>
+            </DockPanel>
         </DockPanel>
     </DockPanel>
 </Window>

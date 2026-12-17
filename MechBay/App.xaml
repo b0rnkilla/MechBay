@@ -6,6 +6,8 @@
         <SolidColorBrush x:Key="Ink" Color="#EDF1F5"/>
         <SolidColorBrush x:Key="Soft" Color="#ACB9C9"/>
         <SolidColorBrush x:Key="Amber" Color="#FFA44B"/>
+        <PathGeometry x:Key="FolderShape" Figures="M0,1 H5 L7,3 H15 V13 H0 Z M0,5 H15"/>
+        <PathGeometry x:Key="CloudShape" Figures="M3,12 C-1,12 -1,6 3,6 C4,0 12,0 12,6 C17,6 17,12 13,12 Z"/>
         <BooleanToVisibilityConverter x:Key="Visible"/>
         <Style TargetType="Window" x:Key="WindowStyle">
             <Setter Property="Background" Value="{StaticResource Paper}"/>
@@ -144,14 +146,38 @@
                                 </Track.IncreaseRepeatButton>
                             </Track>
                         </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="Orientation" Value="Horizontal">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Width" Value="Auto"/>
+                    <Setter Property="Height" Value="11"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ScrollBar">
+                                <Grid Background="{TemplateBinding Background}">
+                                    <Track Name="PART_Track" Orientation="Horizontal">
+                                        <Track.DecreaseRepeatButton>
+                                            <RepeatButton Command="ScrollBar.PageLeftCommand" Opacity="0" Focusable="False"/>
+                                        </Track.DecreaseRepeatButton>
+                                        <Track.Thumb>
+                                            <Thumb><Thumb.Template>
+                                                <ControlTemplate TargetType="Thumb">
+                                                    <Border Background="#475260" CornerRadius="3" Margin="2,2"/>
+                                                </ControlTemplate>
+                                            </Thumb.Template></Thumb>
+                                        </Track.Thumb>
+                                        <Track.IncreaseRepeatButton>
+                                            <RepeatButton Command="ScrollBar.PageRightCommand" Opacity="0" Focusable="False"/>
+                                        </Track.IncreaseRepeatButton>
+                                    </Track>
+                                </Grid>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <Style TargetType="ListBox">
             <Setter Property="Background" Value="{StaticResource Paper}"/>

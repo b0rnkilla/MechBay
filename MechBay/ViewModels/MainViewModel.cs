@@ -15,6 +15,22 @@ internal sealed class Texts(string language)
     /// <summary> Beide Zeitangaben der Dateiauswahl verwenden die lokale Zeitzone. </summary>
     public string FileDate(DateTimeOffset? date) => date?.ToLocalTime().ToString(language == "en" ? "yyyy-MM-dd HH:mm" : "dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture) ?? "—";
 
+    /// <summary> Binäre Größenstufen mit Dezimaltrennzeichen der gewählten Sprache. </summary>
+    public string FileSize(long? bytes)
+    {
+        if (bytes == null)
+            return "–";
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        double size = bytes.Value;
+        int i = 0;
+        while (size >= 1024 && i < units.Length - 1)
+        {
+            size /= 1024;
+            i++;
+        }
+        return size.ToString("0.#", CultureInfo.GetCultureInfo(language == "en" ? "en-US" : "de-DE")) + " " + units[i];
+    }
+
     private static Dictionary<string, string[]> Load()
     {
         using var stream = typeof(Texts).Assembly.GetManifestResourceStream("MechBay.Resources.Strings.json")!;
@@ -23,10 +39,13 @@ internal sealed class Texts(string language)
 }
 
 /// <summary> Darstellung einer Zeile mit getrennten lokalen und bestätigten Nexus-Versionen. </summary>
-internal sealed record Row(Entry Data, Texts Text)
+internal sealed record Row(Entry Data, Texts Text, bool PriorityChanged = false)
 {
     public string Label => Text[Data.State];
     public string LocalVersion => Data.Source?.Installed?.Version ?? Data.Version;
+    public string OriginalOrder => Data.Local?.OriginalOrder?.ToString("0", CultureInfo.InvariantCulture) ?? "–";
+    public string Size => Text.FileSize(Data.Local?.Bytes);
+    public string FolderName => Data.Local?.Folder ?? "–";
     public string Latest => Data.History?.Latest?.Version ?? "–";
     public string Source => Data.Local?.Workshop == true ? "Steam Workshop" : Data.Source is { } link ? $"Nexus #{link.ModId}" : Text["Local"];
     public string Status => Text[Data.Local == null ? "Missing" : Data.Local.Enabled ? "Enabled" : "Off"];
@@ -38,7 +57,6 @@ internal sealed record Row(Entry Data, Texts Text)
     public string Hint => Text[Data.Local?.Workshop == true ? "SteamHint" : Data.State == "Verify" ? "Uncertain" : "Notice"];
     public string CheckDate => Data.History?.Checked.ToLocalTime().ToString("g") ?? "–";
     public double Opacity => Data.Local?.Enabled == false ? 0.63 : 1;
-    public string Glyph => Data.Local?.Workshop == true ? "\uE753" : "\uE838";
 }
 
 /// <summary> Koordiniert Einlesen, Zuordnungen und Aktualitätsprüfung ohne automatische Installation. </summary>
@@ -67,6 +85,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
 
     public Settings Config { get; private set; } = new();
     public string Area => Storage.Area(Config, _home);
+    public string ColumnFile => Path.Combine(_home, "columns.json");
     public DownloadHistory Downloads => _downloads ??= new(Area);
     public string Mods { get; private set; } = "";
     public string GameVersion => _snapshot.GameVersion;
@@ -94,7 +113,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
     {
         select ??= Selected?.Data.Folder;
         var entries = new List<Entry>();
-        foreach (var mod in _snapshot.Mods)
+        foreach (var mod in _draft ?? _snapshot.Mods)
         {
             var link = _links.Find(l => l.Folder.Equals(mod.Folder, StringComparison.OrdinalIgnoreCase));
             entries.Add(new(mod, link, link == null ? null : _cache.GetValueOrDefault(link.GroupId), link != null && _failed.Contains(link.GroupId)));
@@ -102,7 +121,8 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
         foreach (var link in _links.Where(l => !entries.Any(e => e.Source == l)))
             entries.Add(new(null, link, _cache.GetValueOrDefault(link.GroupId), _failed.Contains(link.GroupId)));
 
-        Rows = entries.OrderByDescending(e => e.Local?.Order ?? double.MaxValue).Select(e => new Row(e, Text)).ToList();
+        var changed = Changes().Select(m => m.Folder).ToHashSet();
+        Rows = entries.OrderByDescending(e => e.Local?.Order ?? double.MaxValue).Select(e => new Row(e, Text, changed.Contains(e.Folder))).ToList();
         OnPropertyChanged(nameof(Visible));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(GameVersion));
@@ -136,6 +156,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
         Text = new(config.Language);
         Mods = Game.DirectoryFor(root);
         CanWrite = allowChanges;
+        _draft = null;
         _failed.Clear();
         _cache.Clear();
         foreach (var history in histories)

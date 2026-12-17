@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -42,10 +43,26 @@ public sealed class WindowTests
                     Assert.DoesNotContain(vm.Text["ReadOnly"], Labels(visual));
                     Assert.Equal(14, window.ModList.Items.Count);
                     Assert.Equal("Update", vm.Selected?.Data.State);
+                    var names = window.ModList.Columns.Select(c => c.Header).ToArray();
+                    Assert.Equal(new object[] { "LO", vm.Text["ModName"], vm.Text["Version"], vm.Text["State"], vm.Text["Size"], vm.Text["FolderName"], "oLO" }, names);
+                    Assert.Contains(vm.Text["OpenMods"], Labels(visual));
+                    Assert.Contains(vm.Text["HighPriority"], Labels(visual));
+                    Assert.Contains(vm.Text["LowPriority"], Labels(visual));
+                    Assert.False(window.ModList.AllowDrop);
                     Render(visual, language, w, h);
                     CheckDialogs(vm, window, language);
                 }
+                CheckTable(window, vm, visual);
                 window.Close();
+                var reopened = new MainWindow(vm);
+                Assert.Equal(0, reopened.ModList.Columns[5].DisplayIndex);
+                Assert.Equal(218, reopened.ModList.Columns[2].Width.Value);
+                reopened.ModList.ResetLayout();
+                reopened.Close();
+                var reset = new MainWindow(vm);
+                Assert.Equal(5, reset.ModList.Columns[5].DisplayIndex);
+                Assert.Equal(128, reset.ModList.Columns[2].Width.Value);
+                reset.Close();
                 app.Shutdown();
             }
             catch (Exception ex) { error = ex; }
@@ -55,6 +72,52 @@ public sealed class WindowTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(20)));
         Assert.Null(error);
+    }
+
+    private static void CheckTable(MainWindow window, MainViewModel vm, FrameworkElement visual)
+    {
+        window.GermanButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        vm.Open(vm.Config, true);
+        var table = window.ModList;
+        void Preview(string name, int width, int height)
+        {
+            visual.Measure(new(width, height));
+            visual.Arrange(new Rect(0, 0, width, height));
+            visual.UpdateLayout();
+            Render(visual, name, width, height);
+        }
+        Preview("modliste", 1450, 900);
+        Assert.True(table.AllowDrop && table.CanUserReorderColumns && table.CanUserResizeColumns);
+        Assert.False(table.CanUserSortColumns);
+        var viewer = Assert.IsType<ScrollViewer>(table.Template.FindName("DG_ScrollViewer", table));
+        Assert.Equal(0, viewer.ScrollableWidth);
+        Assert.Equal(vm.Mods, window.OpenMods.ToolTip);
+        var headers = Assert.IsType<DataGridColumnHeadersPresenter>(viewer.Template.FindName("PART_ColumnHeadersPresenter", viewer));
+        var original = Assert.IsType<DataGridColumnHeader>(headers.ItemContainerGenerator.ContainerFromIndex(6));
+        Assert.Equal(vm.Text["OriginalOrder"], original.ToolTip);
+        Assert.IsType<Thumb>(original.Template.FindName("PART_RightHeaderGripper", original));
+        var source = vm.Rows.Single(r => r.FolderName == "YetAnotherMechlab");
+        var target = vm.Rows.Single(r => r.FolderName == "RealisticHud3");
+        var row = Assert.IsType<DataGridRow>(table.ItemContainerGenerator.ContainerFromItem(target));
+        var point = row.TranslatePoint(new Point(120, 6), table);
+        Assert.Null(table.Target(new Point(120, 10), out _));
+        Assert.Same(row, table.Target(point, out bool below));
+        Assert.False(below);
+        Assert.Same(row, table.Target(new Point(point.X, point.Y + 24), out bool lowerHalf));
+        Assert.True(lowerHalf);
+        Assert.True(vm.MoveMod(source, target, below));
+        Assert.Equal(3, vm.Rows.Count(r => r.PriorityChanged));
+        Preview("loadorder", 1450, 900);
+        Preview("kompakt", 920, 620);
+        Assert.True(viewer.ScrollableWidth > 0);
+        Assert.Contains(vm.OrderCaption, Labels(visual));
+        Assert.Equal("YetAnotherMechlab", ((Row)table.SelectedItem).FolderName);
+        vm.DiscardOrder();
+
+        table.Columns[5].DisplayIndex = 0;
+        table.Columns[2].Width = new DataGridLength(218);
+        window.BritishButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("Folder name", table.Columns.Single(c => c.DisplayIndex == 0).Header);
     }
 
     private static void CheckNexusInput(MainViewModel vm)

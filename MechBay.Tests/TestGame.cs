@@ -64,7 +64,16 @@ internal static class TestGame
 
             string mod = Path.Combine(path, row.Folder);
             Directory.CreateDirectory(Path.Combine(mod, "Paks"));
-            Storage.Write(Path.Combine(mod, "mod.json"), new { displayName = row.Name, version = row.Version, author = "Test", defaultLoadOrder = row.Order });
+            var manifest = new JsonObject
+            {
+                ["displayName"] = row.Name, ["version"] = row.Version, ["author"] = "Test", ["defaultLoadOrder"] = row.Order
+            };
+            if (row.Folder != "Better_AO")
+                manifest["locOriginalLoadOrder"] = row.Folder switch
+                {
+                    "YetAnotherMechlab" => 5.0, "CockpitGlass" => 0.0, "RealisticHud3" => 1001.0, _ => row.Order
+                };
+            Storage.Write(Path.Combine(mod, "mod.json"), manifest);
             File.WriteAllText(Path.Combine(mod, "Paks", "Test.pak"), "MechBay Test " + row.Version);
         }
 

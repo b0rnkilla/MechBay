@@ -29,7 +29,8 @@ internal sealed record History(string GroupId, DateTimeOffset Checked, Release[]
 }
 
 /// <summary> Aus dem Spiel gelesene Daten. Workshop-Dateien werden nicht verändert. </summary>
-internal sealed record LocalMod(string Folder, string Name, string Version, string Author, string Build, double Order, bool Enabled, bool Workshop = false);
+internal sealed record LocalMod(string Folder, string Name, string Version, string Author, string Build, double Order, bool Enabled,
+    bool Workshop = false, double? OriginalOrder = null, long? Bytes = null);
 
 /// <summary> Eingelesene Installation und übersprungene Einträge. </summary>
 internal sealed record Snapshot(string GameVersion, List<LocalMod> Mods, List<string> Warnings);

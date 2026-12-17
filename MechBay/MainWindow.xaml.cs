@@ -33,7 +33,10 @@ public partial class MainWindow : Window
     {
         _vm = model;
         InitializeComponent();
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         DataContext = _vm;
+        ModList.RestoreLayout(_vm.ColumnFile);
         Loaded += Start;
         RefreshLabels();
         Closing += (_, args) =>
@@ -43,6 +46,11 @@ public partial class MainWindow : Window
                 _pending?.Cancel();
                 args.Cancel = true;
             }
+            else if (_vm.HasOrderChanges && MessageBox.Show(this, T["DiscardOrder"], "MechBay",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+                args.Cancel = true;
+            if (!args.Cancel)
+                Guard(() => ModList.SaveLayout(_vm.ColumnFile));
         };
         _vm.PropertyChanged += (_, e) =>
         {
@@ -73,12 +81,14 @@ public partial class MainWindow : Window
         Pin.Visibility = ShowIf(entry.Source is { Installed: not null, Target: null });
         Unlink.Visibility = ShowIf(entry.Source != null);
         Rebind.Visibility = ShowIf(entry.Source != null && entry.Local != null);
-        Edit.Visibility = ShowIf(entry.Local is { Workshop: false } && _vm.CanWrite);
+        Activation.Visibility = ShowIf(entry.Local is { Workshop: false } && _vm.CanWrite);
+        Activation.Content = T[entry.Local?.Enabled == true ? "DisableMod" : "EnableMod"];
     }
 
     private void RefreshLabels()
     {
         _ready = false;
+        ModList.SetHeaders(T);
         GermanFlag.Opacity = _vm.Config.Language == "de" ? 1 : 0.72;
         BritishFlag.Opacity = _vm.Config.Language == "en" ? 1 : 0.72;
         GermanMarker.Visibility = ShowIf(_vm.Config.Language == "de");
@@ -106,6 +116,7 @@ public partial class MainWindow : Window
         {
             HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => T["AuthError"],
             HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => T["RateLimit"],
+            IOException { Message: "MechWarrior" or "MechWarrior-Win64-Shipping" or "MW5-LoadOrderConfigurator" } => T["Readme"],
             InvalidDataException => $"{T["Error"]} · {ex.Message}",
             _ => ex.Message
         };
@@ -633,16 +644,25 @@ public partial class MainWindow : Window
             _vm.SetLink(link.Folder, null);
     });
 
-    private void EditMod(object sender, RoutedEventArgs e) => Guard(() =>
+    private void ResetColumns(object sender, RoutedEventArgs e) => ModList.ResetLayout();
+    private void OpenModsFolder(object sender, RoutedEventArgs e) => Guard(() =>
+    {
+        if (!Directory.Exists(_vm.Mods))
+            throw new DirectoryNotFoundException(_vm.Mods);
+        Browse(_vm.Mods);
+    });
+
+    private void SaveOrder(object sender, RoutedEventArgs e) => Guard(() => _vm.SaveOrder());
+    private void DiscardOrder(object sender, RoutedEventArgs e) => _vm.DiscardOrder();
+
+    private void ToggleActivation(object sender, RoutedEventArgs e) => Guard(() =>
     {
         if (_vm.Selected?.Data.Local is not { Workshop: false } local || !_vm.CanWrite)
             return;
         var sheet = new Sheet(this, local.Name, T["Cancel"]);
-        var enabled = sheet.Add(new CheckBox { IsChecked = local.Enabled, Content = T["Enabled"] });
-        var order = sheet.Add(new TextBox { Text = local.Order.ToString() }, "Loadorder");
         sheet.Note(T["Readme"]);
-        if (sheet.Confirm(T["Save"]) && double.TryParse(order.Text, out double n) && double.IsFinite(n))
-            Apply([local with { Enabled = enabled.IsChecked == true, Order = n }]);
+        if (sheet.Confirm(T[local.Enabled ? "DisableMod" : "EnableMod"]))
+            Apply([local with { Enabled = !local.Enabled }]);
     });
 
     #endregion

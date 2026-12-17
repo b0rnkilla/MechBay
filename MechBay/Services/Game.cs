@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -57,7 +58,8 @@ internal static class Game
                 var state = status[name];
                 result.Mods.Add(new(name, mod["displayName"]?.ToString() ?? name, mod["version"]?.ToString() ?? "–",
                     mod["author"]?.ToString() ?? "", mod["buildNumber"]?.ToString() ?? "",
-                    Number(state?["defaultLoadOrder"] ?? mod["defaultLoadOrder"]), state?["bEnabled"]?.GetValue<bool>() ?? false));
+                    Number(state?["defaultLoadOrder"] ?? mod["defaultLoadOrder"]) ?? 0, state?["bEnabled"]?.GetValue<bool>() ?? false,
+                    OriginalOrder: Number(mod["locOriginalLoadOrder"]), Bytes: DirectorySize(path)));
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -75,13 +77,25 @@ internal static class Game
                 continue;
 
             string title = KnownWorkshop.GetValueOrDefault(id) ?? Path.GetFileNameWithoutExtension(pak);
-            result.Mods.Add(new(id, title, "–", "Steam Workshop", "", Number(node["defaultLoadOrder"]), node["bEnabled"]?.GetValue<bool>() ?? false, true));
+            result.Mods.Add(new(id, title, "–", "Steam Workshop", "", Number(node["defaultLoadOrder"]) ?? 0, node["bEnabled"]?.GetValue<bool>() ?? false, true));
         }
 
         return result;
     }
 
-    private static double Number(JsonNode? value) => value is JsonValue field && field.TryGetValue<double>(out var n) && double.IsFinite(n) ? n : 0;
+    private static double? Number(JsonNode? value) =>
+        double.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) ? n : null;
+
+    /// <summary> Nur Dateilängen summieren. Verknüpfungen überspringen, unvollständige Summen nicht anzeigen. </summary>
+    private static long? DirectorySize(string path)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false
+        };
+        try { return new DirectoryInfo(path).EnumerateFiles("*", options).Sum(f => f.Length); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException) { return null; }
+    }
 
     /// <summary> Namen für Workshop-Einträge mit unklaren PAK-Namen. </summary>
     private static readonly Dictionary<string, string> KnownWorkshop = new()

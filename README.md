@@ -16,6 +16,18 @@ Aktiviere für Installationen, das Ein- und Ausschalten von Mods oder Änderunge
 
 MechBay liest die lokale `modlist.json`, die `mod.json` der Modordner und die dort hinterlegten Workshop-Verweise. Ordner ohne `mod.json` werden ignoriert. Workshop-Abonnements und Workshop-Ordner werden nicht verändert.
 
+### Modliste und Ladereihenfolge
+
+**Modverzeichnis öffnen** zeigt den Ordner `MW5Mercs\Mods` im Explorer. Dafür brauchst du keine Schreibfreigabe. Die Modliste zeigt standardmäßig **LO**, **Modname**, **Version**, **Status**, **Dateigröße**, **Ordnername** und **oLO**.
+
+- **LO** zeigt die aktuelle Priorität. Oben stehen die Mods mit der höchsten Priorität. **oLO** steht für *Original Load Order* und zeigt den ganzzahligen Wert aus `locOriginalLoadOrder` in der jeweiligen `mod.json`. Fehlt die Angabe, siehst du einen Strich.
+- **Dateigröße** zählt die Dateien im lokalen Modordner einschließlich Unterordnern. Verknüpfungen werden übersprungen. **Ordnername** entspricht dem Namen auf der Festplatte.
+- Ziehe einen Spaltenkopf zum Verschieben oder seinen Rand zum Anpassen der Breite. Beim Schließen speichert MechBay das Layout unter `%LOCALAPPDATA%\MechBay\columns.json`. Das Spaltensymbol links neben der Kopfzeile setzt die Ansicht zurück.
+
+Mit aktivierter Schreibfreigabe kannst du installierte Mods direkt nach oben oder unten ziehen. Die orange Linie zeigt die Einfügeposition. Bei gefilterter Liste beziehen sich die Positionen weiterhin auf die gesamte Reihenfolge. Die bisherigen Prioritätswerte werden wiederverwendet. Bei Gleichständen hebt MechBay die jeweils höhere Priorität an, bis die Reihenfolge eindeutig ist.
+
+Verschiebe beliebig viele Mods. Orange **LO**-Werte markieren die Änderungen. **Verwerfen** entfernt die Vorschau. Schließe vor **Übernehmen** das Spiel und den Load Order Configurator. MechBay sichert die betroffenen Dateien und schreibt die neue Reihenfolge. Die Aktivierung bleibt erhalten. Du kannst sie bei lokalen Mods separat über **Mod aktivieren** oder **Mod deaktivieren** ändern.
+
 ### Nexus-Zugang für den privaten Test
 
 Für Dateilisten und Updateprüfungen verwendet jeder Tester den eigenen persönlichen API-Key. Ein kostenloses Nexus-Konto genügt.
