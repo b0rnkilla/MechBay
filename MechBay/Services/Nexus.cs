@@ -13,6 +13,9 @@ internal sealed class Nexus(HttpClient client, string key)
     private const string GRAPHQL = "https://api.nexusmods.com/v2/graphql";
     private static readonly HttpClient _download = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
+    /// <summary> Kontoseite für die persönliche Schlüsselverwaltung im Standardbrowser. </summary>
+    public const string API_KEYS_PAGE = "https://www.nexusmods.com/settings/api-keys";
+
     /// <summary> Übergibt den API-Key nur an Nexus. Der CDN-Abruf erhält ausschließlich die signierte Adresse. </summary>
     public async Task DownloadAsync(Nxm ticket, Release file, string path, IProgress<long> progress, CancellationToken token)
     {

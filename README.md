@@ -17,7 +17,15 @@ Klicke in den Einstellungen auf **MechWarrior.exe auswählen** und wähle die Da
 
 Ohne ausdrückliche Freigabe für die aktuelle Sitzung bleibt das Spiel schreibgeschützt. MechBay liest die lokale `modlist.json`, die `mod.json` der Modordner und die dort hinterlegten Workshop-Verweise. Ordner ohne `mod.json` werden ignoriert. Workshop-Abonnements und Workshop-Ordner werden nicht verändert.
 
-Für den privaten Test ist je Benutzer ein [persönlicher Nexus-API-Key](https://www.nexusmods.com/users/myaccount?tab=api%20access) vorgesehen. MechBay speichert ihn mit Windows-DPAPI für das aktuelle Konto verschlüsselt unter `%LOCALAPPDATA%\MechBay\nexus.key`. Die Punkte und **API-Key gespeichert** zeigen an, dass die Schlüsseldatei vorhanden ist. Das Eingabefeld selbst bleibt leer. Du kannst einen neuen Schlüssel eingeben oder **Gespeicherten Schlüssel entfernen** wählen. Erst **Übernehmen** speichert die Änderung. Die Anwendung benötigt kein Premium-Abo. Das registrierte Nexus-SSO steht noch aus.
+### Nexus-Zugang für den privaten Test
+
+Für Dateilisten und Updateprüfungen verwendet jeder Tester den eigenen persönlichen API-Key. Ein kostenloses Nexus-Konto genügt.
+
+1. Klicke unter dem Eingabefeld auf **API-Keys bei Nexus öffnen**. Melde dich bei Bedarf im Browser auf der [Schlüsselseite von Nexus](https://www.nexusmods.com/settings/api-keys) an.
+2. Scrolle ganz nach unten zu **Personal API Key**. Erstelle bei Bedarf einen Schlüssel und kopiere ihn.
+3. Füge ihn in MechBay ein und klicke auf **Übernehmen**. Für die Updateprüfung kannst du den Browser danach schließen. Für kostenlose Downloads bestätigst du die Datei weiterhin auf der Nexus-Webseite.
+
+MechBay speichert den Schlüssel mit Windows-DPAPI für das aktuelle Konto verschlüsselt unter `%LOCALAPPDATA%\MechBay\nexus.key`. Die Punkte und **API-Key gespeichert** zeigen die vorhandene Schlüsseldatei an. Ein leeres Feld behält den Schlüssel bei. Änderst du ihn auf Nexus, füge den neuen Schlüssel in MechBay ein. **Gespeicherten Schlüssel entfernen** löscht nach **Übernehmen** nur die lokale Kopie. Teile deinen Schlüssel mit niemandem.
 
 ### Dateien verknüpfen
 
@@ -61,4 +69,6 @@ Tests erzeugen temporäre eigene Installationen. Optional kann `MECHBAY_PREVIEW`
 
 ## Projektstatus
 
-Privater Test-Build. Die echte Nexus-Dateiabfrage und der vollständige Browserablauf mit einem angemeldeten Konto sowie das Laden durch MW5 müssen praktisch validiert werden. Die Anmeldung über registriertes SSO, eine geführte Workshop-Migration, automatischer Konfliktabgleich und ein Wiederherstellungsdialog stehen noch aus. Vor öffentlicher Verteilung [Nexus-Registrierung](https://help.nexusmods.com/article/114-api-acceptable-use-policy) und Lizenzierung klären.
+Privater Test-Build. Die echte Nexus-Dateiabfrage und der vollständige Browserablauf mit einem angemeldeten Konto sowie das Laden durch MW5 müssen praktisch validiert werden. Eine geführte Workshop-Migration, automatischer Konfliktabgleich und ein Wiederherstellungsdialog stehen noch aus.
+
+Die [Nexus-Richtlinie zur API-Nutzung](https://help.nexusmods.com/article/114-api-acceptable-use-policy) gestattet persönliche Schlüssel für private Nutzung und einen begrenzten Testkreis. Für eine öffentliche Anwendung muss das Projektteam mit einem Test-Build den Nexus-Support zur Registrierung kontaktieren. Die Anmeldung per Single Sign-on (SSO) ist optional. Vor einer öffentlichen Veröffentlichung ist auch die Lizenzierung zu klären.

@@ -52,13 +52,14 @@ public sealed class WindowTests
     private static void CheckDialogs(MainViewModel vm, Window owner, string language)
     {
         var text = vm.Text;
-        var empty = new ApiKeyField(text, false);
+        string? opened = null;
+        var empty = new ApiKeyField(text, false, url => opened = url);
         Assert.Null(empty.Change);
         Assert.Equal(Visibility.Collapsed, empty.Forget.Visibility);
-        Assert.Single(empty.Children.Cast<UIElement>());
+        Assert.Single(((Grid)empty.Input.Parent).Children.Cast<UIElement>());
 
-        var key = new ApiKeyField(text, true);
-        var mask = key.Children.OfType<TextBlock>().Single();
+        var key = new ApiKeyField(text, true, url => opened = url);
+        var mask = ((Grid)key.Input.Parent).Children.OfType<TextBlock>().Single();
         Assert.Equal(Visibility.Visible, mask.Visibility);
         Assert.Contains(text["KeySaved"], mask.Text);
         Assert.False(mask.IsHitTestVisible);
@@ -79,6 +80,33 @@ public sealed class WindowTests
         Assert.Equal(Visibility.Visible, mask.Visibility);
         Assert.Null(key.Change);
 
+        foreach (var field in new[] { empty, key })
+        {
+            var button = field.Children.OfType<Button>().Single();
+            Assert.Equal(text["GetKey"], button.Content);
+            Assert.Contains("Personal API Key", field.Children.OfType<TextBlock>().Single().Text);
+            opened = null;
+            field.Input.Password = "example";
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("https://www.nexusmods.com/settings/api-keys", opened);
+            Assert.Equal("example", field.Change);
+            field.Input.Clear();
+            Assert.Null(field.Change);
+        }
+
+        var prompt = new StackPanel();
+        prompt.Children.Add(new TextBlock { Text = text["Api"], Margin = new(0, 0, 0, 8) });
+        prompt.Children.Add(empty);
+        var preview = new Border { Background = owner.Background, Padding = new(23), Child = prompt };
+        TextElement.SetForeground(preview, owner.Foreground);
+        TextElement.SetFontSize(preview, owner.FontSize);
+        TextElement.SetFontFamily(preview, owner.FontFamily);
+        preview.Measure(new(644, double.PositiveInfinity));
+        int promptHeight = (int)Math.Ceiling(preview.DesiredSize.Height);
+        preview.Arrange(new Rect(0, 0, 644, promptHeight));
+        preview.UpdateLayout();
+        Render(preview, "key-" + language, 644, promptHeight);
+
         var choices = Demo.Catalog.Skip(1).SelectMany(group => group.Versions).ToList();
         vm.Downloads.Record(choices[1], new DateTimeOffset(2026, 6, 27, 8, 10, 0, TimeSpan.Zero));
         var list = new FileList(text, vm.Downloads, Demo.LastDownload(178));
@@ -87,8 +115,6 @@ public sealed class WindowTests
         var panel = new StackPanel { Margin = new(23) };
         panel.Children.Add(new TextBlock { Text = text["Api"], Margin = new(0, 0, 0, 8) });
         panel.Children.Add(key);
-        panel.Children.Add(new TextBlock { Text = text["KeyStoredHelp"], Margin = new(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap });
-        panel.Children.Add(key.Forget);
         panel.Children.Add(new TextBlock { Text = text["ChooseFile"], Margin = new(0, 20, 0, 8) });
         var files = new Border { Background = owner.Background, Child = list };
         TextElement.SetForeground(files, owner.Foreground);

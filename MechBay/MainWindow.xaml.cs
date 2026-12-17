@@ -176,12 +176,7 @@ public partial class MainWindow : Window
                 folder.Text = Game.RootFromInput(dialog.FileName);
         };
 
-        bool saved = Storage.HasKey;
-        var key = sheet.Add(new ApiKeyField(lang, saved), lang["Api"]);
-        sheet.Note(lang[saved ? "KeyStoredHelp" : "KeyHelp"]);
-        var access = sheet.Add(new Button { Content = lang["GetKey"], HorizontalAlignment = HorizontalAlignment.Left });
-        access.Click += (_, _) => Guard(() => Browse("https://www.nexusmods.com/users/myaccount?tab=api%20access"));
-        sheet.Add(key.Forget);
+        var key = sheet.Add(new ApiKeyField(lang, Storage.HasKey, url => Guard(() => Browse(url))), lang["Api"]);
         var automatic = sheet.Add(new CheckBox { Content = lang["Auto"], IsChecked = current.CheckOnStartup });
         var write = sheet.Add(new CheckBox { Content = lang["Unlock"], IsChecked = !first && !current.Demo && _vm.CanWrite });
         folder.TextChanged += (_, _) => write.IsChecked = false;

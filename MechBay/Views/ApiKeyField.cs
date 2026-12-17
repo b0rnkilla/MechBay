@@ -4,8 +4,8 @@ using System.Windows.Controls;
 
 namespace MechBay;
 
-/// <summary> Zeigt einen festen Platzhalter über dem leeren Eingabefeld. Der gespeicherte Schlüssel bleibt außerhalb des Dialogs. </summary>
-internal sealed class ApiKeyField : Grid
+/// <summary> Führt zur Schlüsselverwaltung bei Nexus. Der gespeicherte Schlüssel bleibt außerhalb des Dialogs. </summary>
+internal sealed class ApiKeyField : StackPanel
 {
     /// <summary> Enthält ausschließlich die neue Eingabe. </summary>
     public PasswordBox Input { get; } = new();
@@ -16,12 +16,27 @@ internal sealed class ApiKeyField : Grid
     /// <summary> Null behält den Schlüssel bei, die leere Zeichenfolge löscht ihn. </summary>
     public string? Change => Forget.IsChecked == true ? "" : Input.Password.Trim() is { Length: > 0 } key ? key : null;
 
-    public ApiKeyField(Texts text, bool saved)
+    public ApiKeyField(Texts text, bool saved, Action<string> openPage)
     {
-        Children.Add(Input);
+        var entry = new Grid();
+        entry.Children.Add(Input);
+        Children.Add(entry);
         AutomationProperties.SetName(Input, text["Api"]);
+        var access = new Button
+        {
+            Content = text["GetKey"], ToolTip = Nexus.API_KEYS_PAGE,
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 7, 0, 7)
+        };
+        access.Click += (_, _) => openPage(Nexus.API_KEYS_PAGE);
+        Children.Add(access);
+        Children.Add(new TextBlock
+        {
+            Text = text[saved ? "KeyStoredHelp" : "KeyHelp"],
+            Style = (Style)FindResource("Muted"), TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.None
+        });
         Forget.Content = text["Forget"];
         Forget.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
+        Children.Add(Forget);
         if (!saved)
             return;
 
@@ -30,7 +45,7 @@ internal sealed class ApiKeyField : Grid
             Text = "••••••••••••     " + text["KeySaved"],
             Margin = new(11, 0, 0, 0), IsHitTestVisible = false, Style = (Style)FindResource("Muted")
         };
-        Children.Add(mask);
+        entry.Children.Add(mask);
         AutomationProperties.SetHelpText(Input, text["KeySaved"]);
         void Refresh()
         {
