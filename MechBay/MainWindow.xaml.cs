@@ -38,6 +38,8 @@ public partial class MainWindow : Window
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         DataContext = _vm;
         ModList.RestoreLayout(_vm.ColumnFile);
+        ConflictDetails.Navigate += SelectPartner;
+        ConflictDetails.Overview += ShowConflicts;
         Loaded += Start;
         RefreshLabels();
         Closing += (_, args) =>
@@ -72,6 +74,7 @@ public partial class MainWindow : Window
     {
         var entry = _vm.Selected?.Data;
         Details.Visibility = ShowIf(entry != null);
+        ConflictDetails.Show(_vm.Selected);
         Empty.Visibility = ShowIf(!_vm.Visible.Any());
         if (entry == null)
             return;
@@ -94,7 +97,8 @@ public partial class MainWindow : Window
         BritishFlag.Opacity = _vm.Config.Language == "en" ? 1 : 0.72;
         GermanMarker.Visibility = ShowIf(_vm.Config.Language == "de");
         BritishMarker.Visibility = ShowIf(_vm.Config.Language == "en");
-        Filter.ItemsSource = new[] { T["All"], T["Updates"], T["Workshop"], T["Unlinked"], T["Off"] };
+        Filter.ItemsSource = new[] { T["All"], T["Updates"], T["Workshop"], T["Unlinked"], T["Off"],
+            T["WithConflicts"], T["Overrides"], T["Overridden"], T["AllLost"], T["NoManifest"] };
         Filter.SelectedIndex = _vm.Filter;
         Search.Text = _vm.Search;
         Placeholder.Visibility = ShowIf(Search.Text.Length == 0);
@@ -575,6 +579,31 @@ public partial class MainWindow : Window
             Report(ex);
             Close();
         }
+    }
+
+    private void OpenConflicts(object sender, RoutedEventArgs e) => ShowConflicts();
+
+    private void ShowConflicts() => new ConflictWindow(_vm) { Owner = this }.ShowDialog();
+
+    private void ToggleUnchecked(object sender, RoutedEventArgs e)
+    {
+        Search.Clear();
+        Filter.SelectedIndex = Filter.SelectedIndex == 9 ? 0 : 9;
+    }
+
+    /// <summary> Nur wenn der gewünschte Partner ausgeblendet ist, die Filter zurücksetzen. </summary>
+    internal void SelectPartner(string folder)
+    {
+        var partner = _vm.Rows.Find(r => r.Data.Folder == folder);
+        if (partner == null)
+            return;
+        if (!_vm.Visible.Contains(partner))
+        {
+            Search.Clear();
+            Filter.SelectedIndex = 0;
+        }
+        _vm.Selected = partner;
+        ModList.ScrollIntoView(partner);
     }
 
     private void OpenAbout(object sender, RoutedEventArgs e)

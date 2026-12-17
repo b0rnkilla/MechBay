@@ -1,0 +1,54 @@
+<UserControl x:Class="MechBay.ConflictAssets" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,7">
+            <TextBlock Text="{Binding Text[Affected]}" FontWeight="SemiBold"/>
+            <TextBlock x:Name="Count" Style="{StaticResource Muted}" HorizontalAlignment="Right"/>
+        </DockPanel>
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBox x:Name="Query" TextChanged="Search" AutomationProperties.Name="{Binding Text[AssetSearch]}"/>
+            <TextBlock x:Name="Hint" Text="{Binding Text[AssetSearch]}" Margin="11,0,0,0" Style="{StaticResource Muted}" IsHitTestVisible="False"/>
+        </Grid>
+        <Grid>
+            <ListBox x:Name="Paths" PreviewMouseRightButtonDown="Pick" PreviewKeyDown="CopyKey"
+                     VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="{Binding Text[Affected]}">
+                <ListBox.ContextMenu>
+                    <ContextMenu Background="{StaticResource Surface}" Foreground="{StaticResource Ink}" BorderBrush="{StaticResource Edge}">
+                        <MenuItem x:Name="CopyPath" Click="CopyClick" InputGestureText="Ctrl+C"/>
+                    </ContextMenu>
+                </ListBox.ContextMenu>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel ToolTip="{Binding Path}">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Path}" TextWrapping="Wrap" Style="{StaticResource Muted}" Margin="0,3"/>
+                            <TextBlock FontSize="13" TextWrapping="Wrap">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#A5DFCE"/>
+                                        <Setter Property="Text">
+                                            <Setter.Value>
+                                                <MultiBinding StringFormat="{}{0} · {1} (LO {2:0.##})">
+                                                    <Binding Path="DataContext.Text[Winner]" RelativeSource="{RelativeSource AncestorType=ListBox}"/>
+                                                    <Binding Path="Winner.Name"/>
+                                                    <Binding Path="Winner.Order"/>
+                                                </MultiBinding>
+                                            </Setter.Value>
+                                        </Setter>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Winner}" Value="{x:Null}">
+                                                <Setter Property="Text" Value="{Binding DataContext.Text[Unclear],RelativeSource={RelativeSource AncestorType=ListBox}}"/>
+                                                <Setter Property="Foreground" Value="{StaticResource Amber}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="Empty" Style="{StaticResource Muted}" HorizontalAlignment="Center" Text="{Binding Text[NoAssets]}"/>
+        </Grid>
+    </DockPanel>
+</UserControl>

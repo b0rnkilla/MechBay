@@ -27,7 +27,10 @@ public sealed class WindowTests
                 var vm = new MainViewModel(temp.FullName);
                 vm.Open(TestGame.CreateSettings(temp.FullName), false);
                 CheckNexusInput(vm);
+                TestGame.AddManifests(vm.Mods);
+                vm.Refresh();
                 var window = new MainWindow(vm);
+                CheckLegacyLayout(temp.FullName);
                 var visual = (FrameworkElement)window.Content;
                 foreach (string language in new[] { "de", "en" })
                 {
@@ -47,7 +50,7 @@ public sealed class WindowTests
                     Assert.Equal(14, window.ModList.Items.Count);
                     Assert.Equal("Update", vm.Selected?.Data.State);
                     var names = window.ModList.Columns.Select(c => c.Header).ToArray();
-                    Assert.Equal(new object[] { "LO", vm.Text["ModName"], vm.Text["Version"], vm.Text["State"], vm.Text["Size"], vm.Text["FolderName"], "oLO" }, names);
+                    Assert.Equal(new object[] { "LO", vm.Text["ModName"], vm.Text["Version"], vm.Text["State"], vm.Text["Conflicts"], vm.Text["Size"], vm.Text["FolderName"], "oLO" }, names);
                     Assert.Contains(vm.Text["OpenMods"], Labels(visual));
                     Assert.Contains(vm.Text["HighPriority"], Labels(visual));
                     Assert.Contains(vm.Text["LowPriority"], Labels(visual));
@@ -56,17 +59,18 @@ public sealed class WindowTests
                     CheckDialogs(vm, window, language);
                     CheckProfile(window, vm.Text, language);
                     CheckAbout(window, vm.Text, language);
+                    CheckConflicts(vm, window, visual, language);
                 }
                 CheckTable(window, vm, visual);
                 CheckTransfers(window, temp.FullName);
                 window.Close();
                 var reopened = new MainWindow(vm);
-                Assert.Equal(0, reopened.ModList.Columns[5].DisplayIndex);
+                Assert.Equal(0, reopened.ModList.Columns[6].DisplayIndex);
                 Assert.Equal(218, reopened.ModList.Columns[2].Width.Value);
                 reopened.ModList.ResetLayout();
                 reopened.Close();
                 var reset = new MainWindow(vm);
-                Assert.Equal(5, reset.ModList.Columns[5].DisplayIndex);
+                Assert.Equal(6, reset.ModList.Columns[6].DisplayIndex);
                 Assert.Equal(128, reset.ModList.Columns[2].Width.Value);
                 reset.Close();
                 app.Shutdown();
@@ -78,6 +82,69 @@ public sealed class WindowTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(35)));
         Assert.Null(error);
+    }
+
+    private static void CheckLegacyLayout(string root)
+    {
+        string path = Path.Combine(root, "legacy.json");
+        string[] old = ["LO", "oLO", "ModName", "Version", "State", "Size", "FolderName"];
+        Storage.Write(path, old.Select(id => new { id, width = id == "ModName" ? 260 : 98 }));
+        var table = new ModTable();
+        table.RestoreLayout(path);
+        var columns = table.Columns.OrderBy(c => c.DisplayIndex).ToArray();
+        Assert.Equal(new[] { "LO", "oLO", "ModName", "Version", "State", "Conflicts", "Size", "FolderName" },
+            columns.Select(c => c.SortMemberPath));
+        Assert.Equal(260, columns[2].Width.Value);
+        Assert.Equal(106, columns[5].Width.Value);
+    }
+
+    private static void CheckConflicts(MainViewModel vm, MainWindow window, FrameworkElement visual, string language)
+    {
+        Assert.Equal(vm.ConflictCount, window.ShowPairs.Content);
+        window.ConflictTab.IsChecked = true;
+        window.Filter.SelectedIndex = 8;
+        visual.UpdateLayout();
+        Assert.Equal("Better_AO", vm.Selected?.FolderName);
+        var panel = window.ConflictDetails;
+        Assert.Single(panel.Partners.Items.Cast<object>());
+        Assert.Contains(vm.Text["AllLost"], Labels(panel));
+        Assert.Equal("1 / 1", panel.Shared.Text);
+        Assert.Equal("WeatherAndSky.uasset", ((AssetConflict)panel.Assets.Paths.Items[0]).Name);
+        panel.Assets.Query.Text = "not-in-the-path";
+        Assert.Empty(panel.Assets.Paths.Items.Cast<object>());
+        panel.Assets.Query.Text = "LIGHTING";
+        Assert.Single(panel.Assets.Paths.Items.Cast<object>());
+        window.SelectPartner("vonBiomes");
+        Assert.Equal(0, window.Filter.SelectedIndex);
+        Assert.True(window.ConflictTab.IsChecked);
+        window.SelectPartner("Better_AO");
+        visual.Measure(new(1450, 900));
+        visual.Arrange(new Rect(0, 0, 1450, 900));
+        visual.UpdateLayout();
+        Assert.Equal(Visibility.Visible, panel.Relations.Visibility);
+        Render(visual, "conflicts-" + language, 1450, 900);
+
+        var overview = new ConflictWindow(vm);
+        var frame = (FrameworkElement)overview.Content;
+        var border = new Border { Background = overview.Background, DataContext = vm };
+        overview.Content = null;
+        border.Child = frame;
+        TextElement.SetForeground(border, overview.Foreground);
+        TextElement.SetFontSize(border, overview.FontSize);
+        TextElement.SetFontFamily(border, overview.FontFamily);
+        border.Measure(new(970, 568));
+        border.Arrange(new Rect(0, 0, 970, 568));
+        border.UpdateLayout();
+        Assert.Equal(5, overview.Pairs.Items.Count);
+        Assert.Single(overview.Assets.Paths.Items.Cast<object>());
+        Render(border, "pairs-" + language, 970, 568);
+        overview.Close();
+        window.ShowUnchecked.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(5, window.ModList.Items.Count);
+        Assert.Equal(Visibility.Collapsed, panel.Relations.Visibility);
+        window.ShowUnchecked.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        window.DetailTab.IsChecked = true;
+        window.SelectPartner("YetAnotherMechlab");
     }
 
     private static void CheckTable(MainWindow window, MainViewModel vm, FrameworkElement visual)
@@ -106,7 +173,7 @@ public sealed class WindowTests
         Assert.Equal(0, viewer.ScrollableWidth);
         Assert.Equal(vm.Mods, window.OpenMods.ToolTip);
         var headers = Assert.IsType<DataGridColumnHeadersPresenter>(viewer.Template.FindName("PART_ColumnHeadersPresenter", viewer));
-        var original = Assert.IsType<DataGridColumnHeader>(headers.ItemContainerGenerator.ContainerFromIndex(6));
+        var original = Assert.IsType<DataGridColumnHeader>(headers.ItemContainerGenerator.ContainerFromIndex(7));
         Assert.Equal(vm.Text["OriginalOrder"], original.ToolTip);
         Assert.IsType<Thumb>(original.Template.FindName("PART_RightHeaderGripper", original));
         var source = vm.Rows.Single(r => r.FolderName == "YetAnotherMechlab");
@@ -127,7 +194,7 @@ public sealed class WindowTests
         Assert.Equal("YetAnotherMechlab", ((Row)table.SelectedItem).FolderName);
         vm.DiscardOrder();
 
-        table.Columns[5].DisplayIndex = 0;
+        table.Columns[6].DisplayIndex = 0;
         table.Columns[2].Width = new DataGridLength(218);
         window.BritishButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal("Folder name", table.Columns.Single(c => c.DisplayIndex == 0).Header);

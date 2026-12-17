@@ -98,17 +98,30 @@
                 <StackPanel Margin="24,0" VerticalAlignment="Center">
                     <TextBlock FontSize="11" Foreground="{StaticResource Amber}" FontWeight="Bold" Text="MECHWARRIOR 5: MERCENARIES"/>
                     <TextBlock FontSize="29" FontWeight="SemiBold" Margin="0,4" Text="{Binding Title}"/>
-                    <TextBlock Text="{Binding Summary}" Foreground="#C5D0DC"/>
+                    <StackPanel Orientation="Horizontal">
+                        <StackPanel.Resources>
+                            <Style x:Key="SummaryLink" TargetType="Button" BasedOn="{StaticResource Nav}">
+                                <Setter Property="MinHeight" Value="25"/>
+                                <Setter Property="Padding" Value="6,1"/>
+                                <Setter Property="Foreground" Value="#F2D1AE"/>
+                            </Style>
+                        </StackPanel.Resources>
+                        <TextBlock Text="{Binding Summary}" Foreground="#C5D0DC"/>
+                        <TextBlock Text="·" Margin="16,0,6,0" Style="{StaticResource Muted}"/>
+                        <Button x:Name="ShowPairs" Style="{StaticResource SummaryLink}" Content="{Binding ConflictCount}" Click="OpenConflicts" ToolTip="{Binding Text[ConflictIntro]}"/>
+                        <TextBlock Text="·" Margin="6,0" Style="{StaticResource Muted}"/>
+                        <Button x:Name="ShowUnchecked" Style="{StaticResource SummaryLink}" Content="{Binding UncheckedCount}" Click="ToggleUnchecked" ToolTip="{Binding Text[ManifestHint]}"/>
+                    </StackPanel>
                 </StackPanel>
             </Grid>
             <Border DockPanel.Dock="Top" Background="{StaticResource Paper}" BorderBrush="{StaticResource Edge}" BorderThickness="0,1,0,1" Padding="17,13">
                 <DockPanel>
-                    <Grid Width="160">
+                    <Grid Width="140">
                         <TextBox x:Name="Search" TextChanged="SearchChanged" Padding="31,5,6,5" AutomationProperties.Name="{Binding Text[Search]}"/>
                         <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Margin="9,0" IsHitTestVisible="False" Style="{StaticResource Muted}"/>
                         <TextBlock x:Name="Placeholder" Text="{Binding Text[Search]}" Margin="33,0,0,0" IsHitTestVisible="False" Style="{StaticResource Muted}"/>
                     </Grid>
-                    <ComboBox x:Name="Filter" Width="148" Margin="9,0" SelectionChanged="FilterChanged" AutomationProperties.Name="{Binding Text[State]}"/>
+                    <ComboBox x:Name="Filter" Width="180" ToolTip="{Binding SelectedItem,RelativeSource={RelativeSource Self}}" Margin="9,0" SelectionChanged="FilterChanged" AutomationProperties.Name="{Binding Text[State]}"/>
                     <Button IsEnabled="{Binding CanManage}" Content="{Binding Text[Check]}" Click="Check"/>
                     <Button Style="{StaticResource Nav}" FontFamily="Segoe MDL2 Assets" Content="&#xE72C;" AutomationProperties.Name="{Binding Text[Reload]}" ToolTip="{Binding Text[Reload]}" IsEnabled="{Binding CanManage}" Click="Rescan" Margin="6,0"/>
                     <Button DockPanel.Dock="Right" IsEnabled="{Binding CanManage}" Style="{StaticResource Primary}" Click="Add">
@@ -123,49 +136,80 @@
                 </DockPanel>
             </Border>
             <Border DockPanel.Dock="Right" Width="318" Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1,0,0,0">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel x:Name="Details" Margin="20">
-                        <DockPanel>
-                            <TextBlock Text="{Binding Text[Details]}" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
-                            <TextBlock Text="{Binding Selected.Label}" Foreground="{Binding Selected.Color}" FontWeight="SemiBold" HorizontalAlignment="Right"/>
-                        </DockPanel>
-                        <TextBlock Text="{Binding Selected.Data.Name}" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,18,0,3"/>
-                        <TextBlock Text="{Binding Selected.Data.Local.Author}" Style="{StaticResource Muted}"/>
-                        <Border Margin="0,16" BorderBrush="{StaticResource Edge}" BorderThickness="0,1" Padding="0,13">
-                            <UniformGrid Columns="2">
-                                <TextBlock Text="{Binding Text[Installed]}" Style="{StaticResource Muted}"/>
-                                <TextBlock Text="Nexus" Style="{StaticResource Muted}"/>
-                                <TextBlock Text="{Binding Selected.LocalVersion}" ToolTip="{Binding Selected.LocalVersion}" FontSize="17" FontWeight="SemiBold"/>
-                                <TextBlock Text="{Binding Selected.Latest}" ToolTip="{Binding Selected.Latest}" Foreground="{Binding Selected.Color}" FontSize="17" FontWeight="SemiBold"/>
-                            </UniformGrid>
-                        </Border>
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Height="27" Style="{StaticResource Muted}" Text="{Binding Text[Source]}"/>
-                                <TextBlock Height="27" Style="{StaticResource Muted}" Text="Loadorder"/>
-                                <TextBlock Height="27" Style="{StaticResource Muted}" Text="{Binding Text[State]}"/>
-                                <TextBlock Height="27" Style="{StaticResource Muted}" Text="{Binding Text[Last]}"/>
+                <DockPanel x:Name="Details" Margin="16,10,12,12">
+                    <UniformGrid DockPanel.Dock="Top" Columns="2" Margin="0,0,4,0">
+                        <UniformGrid.Resources>
+                            <Style TargetType="RadioButton">
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="Foreground" Value="{StaticResource Soft}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="RadioButton">
+                                            <Border x:Name="Tab" Padding="0,8" BorderBrush="{StaticResource Edge}" BorderThickness="0,0,0,2" Background="Transparent">
+                                                <ContentPresenter HorizontalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tab" Property="Background" Value="#262D36"/></Trigger>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="Tab" Property="BorderBrush" Value="{StaticResource Amber}"/>
+                                                    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </UniformGrid.Resources>
+                        <RadioButton x:Name="DetailTab" Content="{Binding Text[Details]}" IsChecked="True"/>
+                        <RadioButton x:Name="ConflictTab" Content="{Binding ConflictTab}"/>
+                    </UniformGrid>
+                    <Grid>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsChecked,ElementName=ConflictTab,Converter={StaticResource Visible}}">
+                            <local:ConflictPanel x:Name="ConflictDetails" Margin="0,0,4,0"/>
+                        </ScrollViewer>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsChecked,ElementName=DetailTab,Converter={StaticResource Visible}}">
+                            <StackPanel Margin="0,0,4,0">
+                                <TextBlock Text="{Binding Selected.Data.Name}" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,3"/>
+                                <TextBlock Text="{Binding Selected.Label}" Foreground="{Binding Selected.Color}" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                                <TextBlock Text="{Binding Selected.Data.Local.Author}" Style="{StaticResource Muted}"/>
+                                <Border Margin="0,16" BorderBrush="{StaticResource Edge}" BorderThickness="0,1" Padding="0,13">
+                                    <UniformGrid Columns="2">
+                                        <TextBlock Text="{Binding Text[Installed]}" Style="{StaticResource Muted}"/>
+                                        <TextBlock Text="Nexus" Style="{StaticResource Muted}"/>
+                                        <TextBlock Text="{Binding Selected.LocalVersion}" ToolTip="{Binding Selected.LocalVersion}" FontSize="17" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding Selected.Latest}" ToolTip="{Binding Selected.Latest}" Foreground="{Binding Selected.Color}" FontSize="17" FontWeight="SemiBold"/>
+                                    </UniformGrid>
+                                </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Height="27" Style="{StaticResource Muted}" Text="{Binding Text[Source]}"/>
+                                        <TextBlock Height="27" Style="{StaticResource Muted}" Text="Loadorder"/>
+                                        <TextBlock Height="27" Style="{StaticResource Muted}" Text="{Binding Text[State]}"/>
+                                        <TextBlock Height="27" Style="{StaticResource Muted}" Text="{Binding Text[Last]}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                        <TextBlock Height="27" TextAlignment="Right" Text="{Binding Selected.Source}"/>
+                                        <TextBlock Height="27" TextAlignment="Right" Text="{Binding Selected.Data.Priority}"/>
+                                        <TextBlock Height="27" TextAlignment="Right" Text="{Binding Selected.Status}"/>
+                                        <TextBlock Height="27" TextAlignment="Right" Text="{Binding Selected.CheckDate}"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Border Background="#252E39" Padding="12" CornerRadius="6" Margin="0,7,0,10">
+                                    <TextBlock TextWrapping="Wrap" Text="{Binding Selected.Hint}" FontSize="13" Foreground="#D2E0EF"/>
+                                </Border>
+                                <StackPanel IsEnabled="{Binding CanManage}">
+                                    <Button x:Name="Action" Click="RowAction" Margin="0,4" Style="{StaticResource Primary}"/>
+                                    <Button x:Name="Rebind" Click="ChangeLink" Content="{Binding Text[Replace]}" Margin="0,4"/>
+                                    <Button x:Name="Pin" Click="TogglePin" Margin="0,4"/>
+                                    <Button x:Name="Activation" Click="ToggleActivation" Style="{StaticResource Nav}"/>
+                                    <Button x:Name="Unlink" Click="RemoveLink" Content="{Binding Text[Unlink]}" Style="{StaticResource Nav}"/>
+                                </StackPanel>
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                <TextBlock Height="27" TextAlignment="Right" Text="{Binding Selected.Source}"/>
-                                <TextBlock Height="27" TextAlignment="Right" Text="{Binding Selected.Data.Priority}"/>
-                                <TextBlock Height="27" TextAlignment="Right" Text="{Binding Selected.Status}"/>
-                                <TextBlock Height="27" TextAlignment="Right" Text="{Binding Selected.CheckDate}"/>
-                            </StackPanel>
-                        </Grid>
-                        <Border Background="#252E39" Padding="12" CornerRadius="6" Margin="0,7,0,10">
-                            <TextBlock TextWrapping="Wrap" Text="{Binding Selected.Hint}" FontSize="13" Foreground="#D2E0EF"/>
-                        </Border>
-                        <StackPanel IsEnabled="{Binding CanManage}">
-                            <Button x:Name="Action" Click="RowAction" Margin="0,4" Style="{StaticResource Primary}"/>
-                            <Button x:Name="Rebind" Click="ChangeLink" Content="{Binding Text[Replace]}" Margin="0,4"/>
-                            <Button x:Name="Pin" Click="TogglePin" Margin="0,4"/>
-                            <Button x:Name="Activation" Click="ToggleActivation" Style="{StaticResource Nav}"/>
-                            <Button x:Name="Unlink" Click="RemoveLink" Content="{Binding Text[Unlink]}" Style="{StaticResource Nav}"/>
-                    </StackPanel>
-                    </StackPanel>
-                </ScrollViewer>
+                        </ScrollViewer>
+                    </Grid>
+                </DockPanel>
             </Border>
             <DockPanel>
                 <Border DockPanel.Dock="Bottom" Background="#27251F" BorderBrush="#60452D" BorderThickness="0,1,0,0"

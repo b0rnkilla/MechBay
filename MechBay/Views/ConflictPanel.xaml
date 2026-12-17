@@ -1,0 +1,56 @@
+<UserControl x:Class="MechBay.ConflictPanel" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:MechBay">
+    <StackPanel>
+        <TextBlock Text="{Binding Selected.Data.Name}" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,3"/>
+        <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Muted}" Margin="6,0,0,0" Text="{Binding Selected.Data.Priority, StringFormat=LO {0}}"/>
+            <TextBlock Text="{Binding Selected.ConflictStatus}" Foreground="{Binding Selected.NameColor}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        </DockPanel>
+        <Border x:Name="Coverage" Background="#252E39" Padding="12" CornerRadius="6" Margin="0,12,0,0">
+            <StackPanel>
+                <DockPanel>
+                    <TextBlock Text="{Binding Text[Affected]}"/>
+                    <TextBlock x:Name="Shared" HorizontalAlignment="Right" FontWeight="SemiBold"/>
+                </DockPanel>
+                <DockPanel Margin="0,5">
+                    <TextBlock Text="{Binding Text[Lost]}" Style="{StaticResource Muted}"/>
+                    <TextBlock x:Name="Lost" HorizontalAlignment="Right" Style="{StaticResource Muted}"/>
+                </DockPanel>
+                <Grid Height="5" Margin="0,4,0,0" Background="{StaticResource Paper}">
+                    <Grid.ColumnDefinitions><ColumnDefinition x:Name="Covered"/><ColumnDefinition x:Name="Remaining"/></Grid.ColumnDefinitions>
+                    <Border Background="{Binding Selected.NameColor}" CornerRadius="2"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+        <TextBlock x:Name="Note" Margin="0,10,0,8" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
+        <StackPanel x:Name="Relations">
+            <ListBox x:Name="Partners" MaxHeight="215" SelectionChanged="Pick" MouseDoubleClick="Jump" KeyDown="JumpKey"
+                     AutomationProperties.Name="{Binding Text[Conflicts]}" Background="Transparent">
+                <ListBox.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,6,0,7">
+                                    <TextBlock FontWeight="SemiBold" Text="{Binding Name}"/>
+                                    <TextBlock Style="{StaticResource Muted}" HorizontalAlignment="Right" Text="{Binding ItemCount}"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </ListBox.GroupStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel ToolTip="{Binding Mod.Folder}">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Style="{StaticResource Muted}" Margin="6,0,0,0"/>
+                            <TextBlock Text="{Binding Mod.Order,StringFormat={}{0:0.##}}" Width="36" Style="{StaticResource Muted}"/>
+                            <TextBlock Text="{Binding Mod.Name}"/>
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <local:ConflictAssets x:Name="Assets" Margin="0,16,0,0" MaxHeight="275"/>
+        </StackPanel>
+        <Button Margin="0,14,0,0" Content="{Binding Text[ShowConflicts]}" Click="OpenOverview"/>
+    </StackPanel>
+</UserControl>

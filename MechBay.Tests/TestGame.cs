@@ -81,6 +81,30 @@ internal static class TestGame
         return root;
     }
 
+    /// <summary> Fiktive Asset-Belegungen mit Mehrfachtreffer, Überschreibung und leerem Manifest. </summary>
+    public static void AddManifests(string mods)
+    {
+        void Write(string folder, params string[] paths)
+        {
+            string file = Path.Combine(mods, folder, "mod.json");
+            var mod = Storage.Object(file);
+            mod["manifest"] = System.Text.Json.JsonSerializer.SerializeToNode(paths);
+            Storage.Write(file, mod, false);
+        }
+
+        const string SKY = "/Game/Levels/Lighting/WeatherAndSky.uasset";
+        const string FOG = "/Game/Levels/Lighting/Fog.uasset";
+        const string HUD = "/Game/Widgets/HUD.uasset";
+        Write("Better_AO", SKY, SKY.ToUpperInvariant());
+        Write("vonBiomes", SKY, FOG, "/Game/Levels/River.uasset");
+        Write("vonMissions", FOG, HUD, "/Game/Maps/Intro.uasset");
+        Write("YetAnotherMechlab", HUD, "/Game/Mechs/Armor.uasset");
+        Write("CockpitGlass", HUD, "/Game/Models/Glass.uasset");
+        Write("MechWarriorVR", SKY);
+        Write("Cockpit_light");
+        Write("BurningAshes", "/Game/FX/Ash.uasset");
+    }
+
     /// <summary> Erzeugt ein winziges Beispielarchiv für den echten Installationspfad. </summary>
     public static string Package(string area, Release version)
     {

@@ -86,6 +86,14 @@ internal partial class ModTable : DataGrid
         ColumnLayout[] saved;
         try { saved = Storage.Read<ColumnLayout[]>(path, []); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException) { return; }
+        // Layouts vor Version 0.2.0 behalten ihre Reihenfolge und Breiten.
+        if (saved.Length == Columns.Count - 1 && saved.All(c => c != null && c.Id != "Conflicts"))
+        {
+            var expanded = saved.ToList();
+            double width = saved.All(c => c.Width == 0) ? 0 : Columns.Single(c => c.SortMemberPath == "Conflicts").Width.Value;
+            expanded.Insert(expanded.FindIndex(c => c.Id == "State") + 1, new("Conflicts", width));
+            saved = expanded.ToArray();
+        }
         if (saved.Length != Columns.Count || saved.Any(c => c == null || !Columns.Any(col => col.SortMemberPath == c.Id)) ||
             saved.Select(c => c.Id).Distinct().Count() != Columns.Count)
             return;

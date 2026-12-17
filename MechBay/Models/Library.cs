@@ -40,7 +40,10 @@ internal sealed record LocalMod(string Folder, string Name, string Version, stri
     bool Workshop = false, double? OriginalOrder = null, long? Bytes = null);
 
 /// <summary> Eingelesene Installation und übersprungene Einträge. </summary>
-internal sealed record Snapshot(string GameVersion, List<LocalMod> Mods, List<string> Warnings);
+internal sealed record Snapshot(string GameVersion, List<LocalMod> Mods, List<string> Warnings)
+{
+    public ManifestIndex Manifests { get; init; } = new();
+}
 
 /// <summary> Vergleicht ausschließlich nachgewiesene Versionen derselben Dateireihe. </summary>
 internal sealed record Entry(LocalMod? Local, Link? Source, History? History, bool Failed = false)

@@ -39,7 +39,7 @@ internal sealed class Texts(string language)
 }
 
 /// <summary> Darstellung einer Zeile mit getrennten lokalen und bestätigten Nexus-Versionen. </summary>
-internal sealed record Row(Entry Data, Texts Text, bool PriorityChanged = false)
+internal sealed partial record Row(Entry Data, Texts Text, bool PriorityChanged = false, ModConflicts? Conflicts = null)
 {
     public string Label => Text[Data.State];
     public string LocalVersion => Data.Installed?.Version ?? Data.Version;
@@ -69,6 +69,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
     private readonly Dictionary<string, History> _cache = [];
     private readonly HashSet<string> _failed = [];
     private readonly HashSet<string> _checked = [];
+    private List<LocalMod>? _analyzedMods;
     private Snapshot _snapshot = new("–", [], []);
     private List<Link> _links = [];
     private DownloadHistory? _downloads;
@@ -77,7 +78,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
     [ObservableProperty] private Texts _text = new("de");
     [ObservableProperty] private string _activity = "";
     [ObservableProperty] private string _step = "";
-    [ObservableProperty] private Row? _selected;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ConflictTab))] private Row? _selected;
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private List<Row> _rows = [];
 
@@ -105,12 +106,18 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
     public string? ScanWarnings => _snapshot.Warnings.Count == 0 ? null : Text["Broken"] + " · " + string.Join(", ", _snapshot.Warnings);
     public string Title => Text["LocalProfile"];
     public string Summary => $"{Rows.Count} Mods     ·     {Rows.Count(r => r.Data.Local?.Enabled == true)} {Text["active"]}     ·     {Rows.Count(r => r.Data.State == "Update")} {(Rows.Count(r => r.Data.State == "Update") == 1 ? "Update" : "Updates")}";
+    public ConflictReport Report { get; private set; } = new();
+    public string ConflictCount => $"{Report.Pairs.Count} {Text[Report.Pairs.Count == 1 ? "Conflict" : "Conflicts"]}";
+    public string UncheckedCount => $"{Report.Unchecked} {Text["NotScanned"]}";
+    public string ConflictTab => Selected?.Conflicts?.Pairs.Count is > 0 and var count ? $"{Text["Conflicts"]} ({count})" : Text["Conflicts"];
     public string Search { get; set; } = "";
     public int Filter { get; set; }
     public IEnumerable<Row> Visible => Rows.Where(r => (Filter switch
     {
         1 => r.Data.State == "Update", 2 => r.Data.Local?.Workshop == true, 3 => r.Data.Source == null && r.Data.Local?.Workshop == false,
-        4 => r.Data.Local?.Enabled == false, _ => true
+        4 => r.Data.Local?.Enabled == false,
+        5 => r.Conflicts?.Pairs.Count > 0, 6 => r.Conflicts?.Overrides > 0, 7 => r.Conflicts?.Overridden > 0,
+        8 => r.Conflicts?.FullyOverridden == true, 9 => r.Conflicts?.Total == 0, _ => true
     }) && (r.Data.Name.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase) || r.Data.Folder.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase)));
 
     public IEnumerable<Row> Queue => Rows.Where(r => r.Data.Download != null && r.Data.State is "Update" or "Missing" or "Pending" or "Verify");
@@ -135,7 +142,18 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
             entries.Add(new(null, link, _cache.GetValueOrDefault(link.GroupId), _failed.Contains(link.GroupId)));
 
         var changed = Changes().Select(m => m.Folder).ToHashSet();
-        Rows = entries.OrderByDescending(e => e.Order ?? double.MaxValue).Select(e => new Row(e, Text, changed.Contains(e.Folder))).ToList();
+        // Jeder Scan und jede Drag-and-drop-Vorschau erzeugt eine neue Liste. Nexus-Abfragen ändern sie nicht.
+        var mods = _draft ?? _snapshot.Mods;
+        if (!ReferenceEquals(_analyzedMods, mods))
+        {
+            Report = ConflictAnalyzer.Analyze(_snapshot.Manifests, mods);
+            _analyzedMods = mods;
+        }
+        Rows = entries.OrderByDescending(e => e.Order ?? double.MaxValue)
+            .Select(e => new Row(e, Text, changed.Contains(e.Folder), Report.Mods.GetValueOrDefault(e.Folder))).ToList();
+        OnPropertyChanged(nameof(ConflictCount));
+        OnPropertyChanged(nameof(UncheckedCount));
+        OnPropertyChanged(nameof(ConflictTab));
         OnPropertyChanged(nameof(Visible));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(GameVersion));

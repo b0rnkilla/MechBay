@@ -18,7 +18,7 @@ MechBay liest die lokale `modlist.json`, die `mod.json` der Modordner und die do
 
 ### Modliste und Ladereihenfolge
 
-**Modverzeichnis öffnen** zeigt den Ordner `MW5Mercs\Mods` im Explorer. Dafür brauchst du keine Schreibfreigabe. Die Modliste zeigt standardmäßig **LO**, **Modname**, **Version**, **Status**, **Dateigröße**, **Ordnername** und **oLO**.
+**Modverzeichnis öffnen** zeigt den Ordner `MW5Mercs\Mods` im Explorer. Dafür brauchst du keine Schreibfreigabe. Die Modliste zeigt standardmäßig **LO**, **Modname**, **Version**, **Status**, **Konflikte**, **Dateigröße**, **Ordnername** und **oLO**.
 
 - **LO** zeigt die aktuelle Priorität. Oben stehen die Mods mit der höchsten Priorität. **oLO** steht für *Original Load Order* und zeigt den ganzzahligen Wert aus `locOriginalLoadOrder` in der jeweiligen `mod.json`. Fehlt die Angabe, siehst du einen Strich.
 - **Dateigröße** zählt die Dateien im lokalen Modordner einschließlich Unterordnern. Verknüpfungen werden übersprungen. **Ordnername** entspricht dem Namen auf der Festplatte.
@@ -27,6 +27,18 @@ MechBay liest die lokale `modlist.json`, die `mod.json` der Modordner und die do
 Mit aktivierter Schreibfreigabe kannst du installierte Mods direkt nach oben oder unten ziehen. Die orange Linie zeigt die Einfügeposition. Bei gefilterter Liste beziehen sich die Positionen weiterhin auf die gesamte Reihenfolge. Die bisherigen Prioritätswerte werden wiederverwendet. Bei Gleichständen hebt MechBay die jeweils höhere Priorität an, bis die Reihenfolge eindeutig ist.
 
 Verschiebe beliebig viele Mods. Orange **LO**-Werte markieren die Änderungen. **Verwerfen** entfernt die Vorschau. Schließe vor **Übernehmen** das Spiel. MechBay sichert die betroffenen Dateien und schreibt die neue Reihenfolge. Die Aktivierung bleibt erhalten. Du kannst sie bei lokalen Mods separat über **Mod aktivieren** oder **Mod deaktivieren** ändern.
+
+### Konflikte und Überschreibungen
+
+MechBay liest beim lokalen Scan die Asset-Pfade aus dem Feld `manifest` der `mod.json`. Die Prüfung funktioniert offline und im Lesemodus. Doppelte Pfade, unterschiedliche Großschreibung und unterschiedliche Schrägstriche zählen als derselbe Pfad. Die Vorschau nach dem Verschieben verwendet den Index im Arbeitsspeicher. **Verwerfen** stellt auch die vorherige Konfliktanzeige wieder her.
+
+- Klicke unter **Meine Modliste** auf die Konfliktzahl, um alle betroffenen Paare und ihre gemeinsamen Assets zu sehen. Jedes aktive Modpaar zählt einmal, unabhängig vom Suchfilter. Ein Klick auf **ungeprüft** filtert aktive Mods ohne nutzbares Manifest, ein zweiter hebt den Filter auf.
+- **↑** zählt andere Mods mit niedrigerer Priorität, **↓** andere Mods mit höherer Priorität. **=** steht für gleiche LO. Bei einem Gleichstand an der Spitze bleibt der Vorrang des Assets offen.
+- Violette Modnamen überschreiben andere Mods, gelbe werden überschrieben. Rosa bedeutet beides. Rot bedeutet, dass es für jeden deklarierten Pfad eine Mod mit höherer LO gibt. Weiß steht für keine bekannte Überschneidung, Grau für deaktivierte Mods. Blaugrau und ein Fragezeichen kennzeichnen aktive Mods ohne nutzbares Manifest. Das betrifft auch Workshop-Einträge, die nur aus der Modliste bekannt sind.
+- Wähle eine Mod und öffne rechts **Konflikte**. Ein Klick auf eine andere Mod zeigt die geteilten Pfade. Ein Doppelklick oder die Eingabetaste springt zur Mod und hebt bei Bedarf einen Filter auf. Violette Zeilen haben Vorrang vor der Auswahl, gelbe haben eine niedrigere LO. In der Pfadliste kannst du suchen und per Rechtsklick oder **Strg+C** den Pfad kopieren.
+- Die Detailansicht zählt jeden Pfad pro Mod nur einmal. Bei drei oder mehr Beteiligten kann eine dritte Mod den höchsten Vorrang haben. Deshalb zeigt die Asset-Liste zusätzlich die führende Mod pro Pfad.
+
+Eine Überschneidung kann beabsichtigt sein, etwa bei einem Patch. MechBay wertet die Manifeste aus. Die Prüfung umfasst weder die Inhalte der PAK-Dateien noch das Verhalten im Spiel. MechBay ändert aufgrund eines Konflikts keine Prioritäten oder Aktivierungen automatisch.
 
 ### Nexus-Zugang für den privaten Test
 
@@ -108,6 +120,6 @@ Tests erzeugen temporäre eigene Installationen. Optional kann `MECHBAY_PREVIEW`
 
 ## Projektstatus
 
-Privater Test-Build. Die echte Nexus-Dateiabfrage und der vollständige Browserablauf mit einem angemeldeten Konto sowie das Laden durch MW5 müssen praktisch validiert werden. Eine geführte Workshop-Migration, automatischer Konfliktabgleich und ein Wiederherstellungsdialog stehen noch aus.
+Privater Test-Build. Die echte Nexus-Dateiabfrage und der vollständige Browserablauf mit einem angemeldeten Konto sowie das Laden durch MW5 müssen praktisch validiert werden. Eine geführte Workshop-Migration und ein Wiederherstellungsdialog stehen noch aus.
 
 Die [Nexus-Richtlinie zur API-Nutzung](https://help.nexusmods.com/article/114-api-acceptable-use-policy) gestattet persönliche Schlüssel für private Nutzung und einen begrenzten Testkreis. Für eine öffentliche Anwendung muss das Projektteam mit einem Test-Build den Nexus-Support zur Registrierung kontaktieren. Die Anmeldung per Single Sign-on (SSO) ist optional. Vor einer öffentlichen Veröffentlichung ist auch die Lizenzierung zu klären.

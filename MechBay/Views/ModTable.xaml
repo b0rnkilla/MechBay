@@ -1,5 +1,6 @@
 <DataGrid x:Class="MechBay.ModTable" x:ClassModifier="internal"
           xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+          xmlns:local="clr-namespace:MechBay"
           AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False"
           IsReadOnly="True" CanUserSortColumns="False" CanUserResizeColumns="True" CanUserReorderColumns="True"
           SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column" GridLinesVisibility="None"
@@ -10,6 +11,7 @@
           AllowDrop="{Binding CanWrite}" PreviewMouseLeftButtonDown="StartMove" PreviewMouseMove="TryDrag"
           PreviewMouseLeftButtonUp="EndMove" PreviewDragOver="Hover" PreviewDragLeave="Leave" PreviewDrop="DropRow">
     <DataGrid.Resources>
+        <local:SelectionConflict x:Key="SelectionConflict"/>
         <Style x:Key="Value" BasedOn="{StaticResource {x:Type TextBlock}}" TargetType="TextBlock">
             <Setter Property="Margin" Value="10,0"/>
             <Setter Property="Foreground" Value="#CCD5DE"/>
@@ -23,6 +25,9 @@
         <Style x:Key="Status" BasedOn="{StaticResource Value}" TargetType="TextBlock">
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground" Value="{Binding Color}"/>
+        </Style>
+        <Style x:Key="ConflictCount" BasedOn="{StaticResource Value}" TargetType="TextBlock">
+            <Setter Property="ToolTip" Value="{Binding ConflictTip}"/>
         </Style>
         <Style x:Key="Priority" BasedOn="{StaticResource Number}" TargetType="TextBlock">
             <Style.Triggers>
@@ -85,6 +90,9 @@
                 <DataTrigger Binding="{Binding Column.SortMemberPath,RelativeSource={RelativeSource Self}}" Value="Size">
                     <Setter Property="ToolTip" Value="{Binding DataContext.Text[SizeHint],RelativeSource={RelativeSource AncestorType=DataGrid}}"/>
                 </DataTrigger>
+                <DataTrigger Binding="{Binding Column.SortMemberPath,RelativeSource={RelativeSource Self}}" Value="Conflicts">
+                    <Setter Property="ToolTip" Value="{Binding DataContext.Text[ConflictHint],RelativeSource={RelativeSource AncestorType=DataGrid}}"/>
+                </DataTrigger>
             </Style.Triggers>
         </Style>
     </DataGrid.ColumnHeaderStyle>
@@ -106,7 +114,14 @@
     </DataGrid.CellStyle>
     <DataGrid.RowStyle>
         <Style TargetType="DataGridRow">
-            <Setter Property="Background" Value="{StaticResource Paper}"/>
+            <Setter Property="Background">
+                <Setter.Value>
+                    <MultiBinding Converter="{StaticResource SelectionConflict}">
+                        <Binding/>
+                        <Binding Path="SelectedItem" RelativeSource="{RelativeSource AncestorType=DataGrid}"/>
+                    </MultiBinding>
+                </Setter.Value>
+            </Setter>
             <Setter Property="BorderBrush" Value="#2B323B"/>
             <Setter Property="BorderThickness" Value="0,0,0,1"/>
             <Style.Triggers>
@@ -145,13 +160,14 @@
                                 </Style>
                             </Path.Style>
                         </Path>
-                        <TextBlock Text="{Binding Data.Name}" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding Data.Name}" Foreground="{Binding NameColor}" FontWeight="SemiBold"/>
                     </DockPanel>
                 </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
         <DataGridTextColumn SortMemberPath="Version" Binding="{Binding Data.Version}" Width="128" ElementStyle="{StaticResource Value}"/>
         <DataGridTextColumn SortMemberPath="State" Binding="{Binding Label}" Width="122" ElementStyle="{StaticResource Status}"/>
+        <DataGridTextColumn SortMemberPath="Conflicts" Binding="{Binding ConflictCounts}" Width="106" ElementStyle="{StaticResource ConflictCount}"/>
         <DataGridTextColumn SortMemberPath="Size" Binding="{Binding Size}" Width="98" ElementStyle="{StaticResource Value}"/>
         <DataGridTextColumn SortMemberPath="FolderName" Binding="{Binding FolderName}" Width="185" MinWidth="80" ElementStyle="{StaticResource Value}"/>
         <DataGridTextColumn SortMemberPath="oLO" Binding="{Binding OriginalOrder}" Width="56" ElementStyle="{StaticResource Number}"/>

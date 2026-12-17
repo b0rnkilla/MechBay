@@ -43,6 +43,7 @@ internal static class Game
         var doc = File.Exists(list) ? Storage.Object(list) : new JsonObject();
         var status = doc["modStatus"]?.AsObject() ?? [];
         var result = new Snapshot(doc["gameVersion"]?.ToString() ?? "–", [], []);
+        var manifests = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var directories = Directory.GetDirectories(directory);
         for (int i = 0; i < directories.Length; i++)
         {
@@ -60,6 +61,7 @@ internal static class Game
                 CheckPath(file);
                 var mod = Storage.Object(file);
                 var state = status[name];
+                manifests[name] = ConflictAnalyzer.ReadPaths(mod["manifest"], token);
                 result.Mods.Add(new(name, mod["displayName"]?.ToString() ?? name, mod["version"]?.ToString() ?? "–",
                     mod["author"]?.ToString() ?? "", mod["buildNumber"]?.ToString() ?? "",
                     Number(state?["defaultLoadOrder"] ?? mod["defaultLoadOrder"]) ?? 0, state?["bEnabled"]?.GetValue<bool>() ?? false,
@@ -84,7 +86,7 @@ internal static class Game
             result.Mods.Add(new(id, title, "–", "Steam Workshop", "", Number(node["defaultLoadOrder"]) ?? 0, node["bEnabled"]?.GetValue<bool>() ?? false, true));
         }
 
-        return result;
+        return result with { Manifests = ConflictAnalyzer.Index(manifests, token) };
     }
 
     private static double? Number(JsonNode? value) =>
