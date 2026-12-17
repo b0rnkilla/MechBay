@@ -38,7 +38,7 @@ internal sealed class Nexus(HttpClient client, string key, HttpClient? downloadC
         if (file.Bytes <= 0 || file.Bytes > new DriveInfo(Path.GetPathRoot(path)!).AvailableFreeSpace || response.Content.Headers.ContentLength is long n && n != file.Bytes)
             throw new InvalidDataException("Archive size");
         using var stream = await response.Content.ReadAsStreamAsync(token);
-        using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        await using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, useAsync: true);
         byte[] buffer = new byte[128 * 1024];
         long total = 0, last = 0;
         int read;
@@ -48,7 +48,7 @@ internal sealed class Nexus(HttpClient client, string key, HttpClient? downloadC
             if (total > file.Bytes)
                 throw new InvalidDataException("Archive size");
             await target.WriteAsync(buffer.AsMemory(0, read), token);
-            if (total - last >= 1024 * 1024)
+            if (total == file.Bytes || total - last >= Math.Clamp(file.Bytes / 100, 65536, 1048576))
                 progress.Report(last = total);
         }
         if (total != file.Bytes)

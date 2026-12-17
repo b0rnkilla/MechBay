@@ -18,6 +18,21 @@ internal sealed class Installer : IDisposable
     /// <summary> Temporärer Ordner auf dem Ziellaufwerk für den atomaren Verzeichniswechsel. </summary>
     public Installer(string mods) : this(mods, IsRunning) { }
 
+    /// <summary> Ermittelt den Sicherungsordner, ohne beim Lesen der Einstellungen einen Ordner anzulegen. </summary>
+    public static string BackupRoot(string mods) => Path.Combine(Directory.GetParent(mods)!.FullName, ".MechBay");
+
+    /// <summary> Lokale Uhrzeit für die manuelle Wiederherstellung. Gleichzeitige Sicherungen getrennt halten. </summary>
+    private string CreateBackup(string prefix)
+    {
+        string name = Path.Combine(_area, $"{prefix}-{DateTime.Now:yyyy-MM-dd-HHmmss}");
+        string path = name;
+        for (int i = 2; Directory.Exists(path) || File.Exists(path); i++)
+            path = $"{name}-{i}";
+        Directory.CreateDirectory(path);
+        Game.CheckPath(path);
+        return path;
+    }
+
     /// <summary> Tests mit künstlichen Installationen verwenden eine eigene Prozessabfrage. </summary>
     internal Installer(string mods, Func<string, bool> isRunning)
     {
@@ -26,7 +41,7 @@ internal sealed class Installer : IDisposable
         Game.CheckPath(_mods);
         string parent = Directory.GetParent(_mods)!.FullName;
         Game.CheckPath(parent);
-        _area = Path.Combine(parent, ".MechBay");
+        _area = BackupRoot(_mods);
         Directory.CreateDirectory(_area);
         Game.CheckPath(_area);
         _work = Path.Combine(_area, Guid.NewGuid().ToString("N"));
@@ -50,7 +65,7 @@ internal sealed class Installer : IDisposable
             throw new InvalidDataException("Archive size");
         Digest = Convert.ToHexString(await SHA256.HashDataAsync(input, token));
         if (digest != null && !string.Equals(digest, Digest, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("SHA-256");
+            throw new InvalidDataException("DigestMismatch");
         input.Position = 0;
         using var package = ArchiveFactory.OpenArchive(input);
 
@@ -105,10 +120,12 @@ internal sealed class Installer : IDisposable
         Folder = Path.GetFileName(Source);
         string relative = Path.GetRelativePath(_work, Source);
         if (!Game.ValidName(Folder) || relative == "." || Folder.Equals("Mods", StringComparison.OrdinalIgnoreCase) ||
-            (relative.Contains('\\') && !relative.StartsWith(@"MW5Mercs\Mods\", StringComparison.OrdinalIgnoreCase) && !relative.StartsWith(@"Mods\", StringComparison.OrdinalIgnoreCase)) ||
-            Directory.GetFiles(_work, "*", SearchOption.AllDirectories).Any(f => !f.StartsWith(Source + "\\", StringComparison.OrdinalIgnoreCase)) ||
-            !Directory.Exists(Path.Combine(Source, "Paks")) || !Directory.EnumerateFiles(Path.Combine(Source, "Paks"), "*.pak", SearchOption.AllDirectories).Any())
-            throw new InvalidDataException("MW5 / Paks");
+            (relative.Contains('\\') && !relative.StartsWith(@"MW5Mercs\Mods\", StringComparison.OrdinalIgnoreCase) && !relative.StartsWith(@"Mods\", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("ArchiveFolder");
+        if (Directory.EnumerateFiles(_work, "*", SearchOption.AllDirectories).Any(f => !f.StartsWith(Source + "\\", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("ExtraFiles");
+        if (!Directory.Exists(Path.Combine(Source, "Paks")) || !Directory.EnumerateFiles(Path.Combine(Source, "Paks"), "*.pak", SearchOption.AllDirectories).Any())
+            throw new InvalidDataException("MissingPak");
         Name = Storage.Object(manifests[0])["displayName"]?.ToString() ?? throw new InvalidDataException("displayName");
     }
 
@@ -120,10 +137,10 @@ internal sealed class Installer : IDisposable
         return processes.Length > 0;
     }
 
-    /// <summary> Prüft bei jedem Schreibvorgang nochmals, ob MW5 oder der Load Order Configurator läuft. </summary>
+    /// <summary> Prüft bei jedem Schreibvorgang nochmals, ob MW5 läuft. </summary>
     private void EnsureClosed()
     {
-        foreach (string process in new[] { "MechWarrior", "MechWarrior-Win64-Shipping", "MW5-LoadOrderConfigurator" })
+        foreach (string process in new[] { "MechWarrior", "MechWarrior-Win64-Shipping" })
             if (_isRunning(process))
                 throw new IOException(process);
     }
@@ -172,7 +189,7 @@ internal sealed class Installer : IDisposable
             status["defaultLoadOrder"] = item.Order;
         }
         writes.Add((list, doc));
-        string backup = Path.Combine(_area, $"Order-{Guid.NewGuid():N}");
+        string backup = CreateBackup("Order");
         string Saved(string path) => Path.Combine(backup, Path.GetRelativePath(_mods, path));
         foreach (var (file, _) in writes)
         {
@@ -207,8 +224,7 @@ internal sealed class Installer : IDisposable
         if (Directory.Exists(destination) != (current != null))
             throw new IOException(destination);
         string list = Path.Combine(_mods, "modlist.json");
-        string backup = Path.Combine(_area, $"Backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(backup);
+        string backup = CreateBackup("Backup");
         bool hasList = File.Exists(list);
         if (hasList)
         {
@@ -240,7 +256,7 @@ internal sealed class Installer : IDisposable
         foreach (string pak in Directory.EnumerateFiles(Path.Combine(Source, "Paks"), "*.pak", SearchOption.AllDirectories))
             paths.Add($"../../../MW5Mercs/Mods/{Folder}/{Path.GetRelativePath(Source, pak).Replace('\\', '/')}");
         status["cachedPakPaths"] = paths;
-        string original = Path.Combine(backup, "Original");
+        string original = Path.Combine(backup, current?.Folder ?? Folder);
         if (current != null)
             Directory.Move(destination, original);
 

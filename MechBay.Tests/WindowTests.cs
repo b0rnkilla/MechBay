@@ -4,6 +4,8 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Collections.Concurrent;
+using System.IO.Compression;
 
 namespace MechBay.Tests;
 
@@ -53,6 +55,7 @@ public sealed class WindowTests
                     CheckDialogs(vm, window, language);
                 }
                 CheckTable(window, vm, visual);
+                CheckTransfers(window, temp.FullName);
                 window.Close();
                 var reopened = new MainWindow(vm);
                 Assert.Equal(0, reopened.ModList.Columns[5].DisplayIndex);
@@ -70,7 +73,7 @@ public sealed class WindowTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(20)));
+        Assert.True(thread.Join(TimeSpan.FromSeconds(35)));
         Assert.Null(error);
     }
 
@@ -86,6 +89,13 @@ public sealed class WindowTests
             visual.UpdateLayout();
             Render(visual, name, width, height);
         }
+        Preview("modliste", 1450, 900);
+        vm.Activity = vm.Text["Checking"];
+        vm.Step = "10 / 14   ·   Cockpit Glass";
+        Preview("update-check", 1140, 770);
+        Assert.Contains(vm.Step, Labels(visual));
+        Assert.Contains("Spielversion: 1.16.405", Labels(visual));
+        vm.FinishActivity();
         Preview("modliste", 1450, 900);
         Assert.True(table.AllowDrop && table.CanUserReorderColumns && table.CanUserResizeColumns);
         Assert.False(table.CanUserSortColumns);
@@ -118,6 +128,113 @@ public sealed class WindowTests
         table.Columns[2].Width = new DataGridLength(218);
         window.BritishButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal("Folder name", table.Columns.Single(c => c.DisplayIndex == 0).Header);
+    }
+
+    /// <summary> Führt das Downloadfenster auf dem WPF-Thread mit lokalen Antworten und ohne sichtbare Oberfläche aus. </summary>
+    private static void CheckTransfers(MainWindow owner, string root)
+    {
+        var previous = SynchronizationContext.Current;
+        using var context = new TransferContext();
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            foreach (string scenario in new[] { "error", "cancel", "success", "manual" })
+            {
+                string home = Path.Combine(root, scenario);
+                var config = TestGame.CreateSettings(home);
+                var release = new Release(256, "2561", "90006", 90006, "Cockpit Glass", "pre-0.99b", "main", 2);
+                string archive = TestGame.Package(home, release);
+                if (scenario == "error")
+                {
+                    using var package = ZipFile.Open(archive, ZipArchiveMode.Update);
+                    package.GetEntry("CockpitGlass/Paks/Test.pak")!.Delete();
+                }
+                byte[] zip = File.ReadAllBytes(archive);
+                release = release with { Bytes = zip.Length };
+                using var client = new HttpClient(new ManagerTests.FakeApi());
+                using var cdn = new HttpClient(new ManagerTests.FakeDownload(zip));
+                var vm = new MainViewModel(home, new Nexus(client, "test", cdn));
+                vm.Open(config, true);
+                vm.Bind(release, new History(release.GroupId, DateTimeOffset.UtcNow, [release]), vm.Find("CockpitGlass")!.Local, false);
+                var entry = vm.Find("CockpitGlass")!;
+                long expires = DateTimeOffset.UtcNow.AddMinutes(2).ToUnixTimeSeconds();
+                var ticket = Nxm.Parse($"nxm://mechwarrior5mercenaries/mods/256/files/90006?key=test%2Bvalue&expires={expires}");
+                bool manual = scenario == "manual";
+                var dialog = new DownloadWindow(owner, vm, entry, release, manual ? null : ticket, manual ? archive : null, default);
+                void Preview(string name)
+                {
+                    var frame = (FrameworkElement)dialog.Content;
+                    frame.Measure(new Size(610, double.PositiveInfinity));
+                    int h = (int)Math.Ceiling(frame.DesiredSize.Height);
+                    frame.Arrange(new Rect(0, 0, 610, h));
+                    frame.UpdateLayout();
+                    Render(frame, "download-" + name, 610, h);
+                }
+                string footer = vm.Footer;
+                var task = dialog.ProcessAsync(_ => false);
+                context.PumpUntil(() => task.IsCompleted || dialog.Install.Visibility == Visibility.Visible);
+                if (scenario != "error")
+                {
+                    Assert.False(task.IsCompleted);
+                    Assert.Equal(vm.Text["Confirm"], dialog.Phase.Text);
+                    Assert.Equal("Pending", vm.Find("CockpitGlass")!.State);
+                    if (scenario == "success")
+                        Preview("confirm");
+                    var action = scenario == "cancel" ? dialog.Dismiss : dialog.Install;
+                    action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    context.PumpUntil(() => task.IsCompleted);
+                }
+                task.GetAwaiter().GetResult();
+                Assert.Equal(footer, vm.Footer);
+                Assert.Equal(vm.Text["Close"], dialog.Dismiss.Content);
+                Assert.Equal(manual ? Visibility.Collapsed : Visibility.Visible, dialog.BrowserHint.Visibility);
+                Assert.True(File.Exists(archive));
+                if (scenario == "error" || scenario == "cancel")
+                {
+                    Assert.Equal("Pending", vm.Find("CockpitGlass")!.State);
+                    Assert.Equal(Visibility.Visible, dialog.OpenFolder.Visibility);
+                    Assert.Equal(zip, File.ReadAllBytes(dialog.SavedFile.Text));
+                    if (scenario == "error")
+                    {
+                        Assert.Equal(vm.Text["MissingPak"], dialog.Description.Text);
+                        Assert.Equal(vm.Text["ManualAdvice"], dialog.Advice.Text);
+                        Preview("error");
+                    }
+                }
+                else
+                {
+                    Assert.Equal(vm.Text["Success"], dialog.Phase.Text);
+                    Assert.Equal("Current", vm.Find("CockpitGlass")!.State);
+                    Assert.Equal(Visibility.Collapsed, dialog.OpenFolder.Visibility);
+                    if (!manual)
+                    {
+                        Assert.Empty(Directory.GetFiles(vm.DownloadDirectory));
+                        Preview("success");
+                    }
+                }
+                dialog.Close();
+            }
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+    }
+
+    /// <summary> Nur Fortsetzungen des Tests zulassen. Der WPF-Dispatcher darf keine echte App starten. </summary>
+    private sealed class TransferContext : SynchronizationContext, IDisposable
+    {
+        private readonly BlockingCollection<Action> _callbacks = new();
+
+        public override void Post(SendOrPostCallback callback, object? state) => _callbacks.Add(() => callback(state));
+
+        public void PumpUntil(Func<bool> ready)
+        {
+            while (!ready())
+            {
+                Assert.True(_callbacks.TryTake(out var action, TimeSpan.FromSeconds(5)));
+                action();
+            }
+        }
+
+        public void Dispose() => _callbacks.Dispose();
     }
 
     private static void CheckNexusInput(MainViewModel vm)

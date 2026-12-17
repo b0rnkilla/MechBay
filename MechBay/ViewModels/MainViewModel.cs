@@ -68,13 +68,15 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
     private static readonly HttpClient _client = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(35) };
     private readonly Dictionary<string, History> _cache = [];
     private readonly HashSet<string> _failed = [];
+    private readonly HashSet<string> _checked = [];
     private Snapshot _snapshot = new("–", [], []);
     private List<Link> _links = [];
     private DownloadHistory? _downloads;
     private Nexus? _api;
 
     [ObservableProperty] private Texts _text = new("de");
-    [ObservableProperty] private string _message = "";
+    [ObservableProperty] private string _activity = "";
+    [ObservableProperty] private string _step = "";
     [ObservableProperty] private Row? _selected;
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private List<Row> _rows = [];
@@ -85,11 +87,22 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
 
     public Settings Config { get; private set; } = new();
     public string Area => Storage.Area(Config, _home);
+    public string DownloadDirectory => Path.Combine(Area, "Downloads");
     public string ColumnFile => Path.Combine(_home, "columns.json");
     public DownloadHistory Downloads => _downloads ??= new(Area);
     public string Mods { get; private set; } = "";
     public string GameVersion => _snapshot.GameVersion;
     public bool CanWrite { get; private set; }
+    public bool CanCheck => _api != null && _links.Count > 0;
+    public string Footer
+    {
+        get
+        {
+            string count = _checked.Count + _failed.Count > 0 ? $"{Text["Updated"]} · {_checked.Count}" : $"{_snapshot.Mods.Count} {Text["Scan"]}";
+            return $"{count}     {Text["Errors"]} · {_failed.Count + _snapshot.Warnings.Count}";
+        }
+    }
+    public string? ScanWarnings => _snapshot.Warnings.Count == 0 ? null : Text["Broken"] + " · " + string.Join(", ", _snapshot.Warnings);
     public string Title => Text["LocalProfile"];
     public string Summary => $"{Rows.Count} Mods     ·     {Rows.Count(r => r.Data.Local?.Enabled == true)} {Text["active"]}     ·     {Rows.Count(r => r.Data.State == "Update")} {(Rows.Count(r => r.Data.State == "Update") == 1 ? "Update" : "Updates")}";
     public string Search { get; set; } = "";
@@ -126,6 +139,8 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
         OnPropertyChanged(nameof(Visible));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(GameVersion));
+        OnPropertyChanged(nameof(Footer));
+        OnPropertyChanged(nameof(ScanWarnings));
         Selected = Visible.FirstOrDefault(r => r.Data.Folder == select) ?? Visible.FirstOrDefault(r => r.Data.State == "Update") ?? Visible.FirstOrDefault();
     }
 
@@ -133,19 +148,21 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
     {
         Storage.Write(LinkFile, updated);
         _links = updated;
+        _checked.IntersectWith(updated.Select(l => l.GroupId));
+        _failed.IntersectWith(updated.Select(l => l.GroupId));
     }
 
     private void StoreCache() => Storage.Write(CacheFile, _cache.Values.ToArray());
 
     /// <summary> Die Freigabe für Änderungen am Spiel gilt nur bis zum Schließen der Anwendung. </summary>
-    public void Open(Settings config, bool allowChanges)
+    public void Open(Settings config, bool allowChanges, Snapshot? scanned = null)
     {
         string newArea = Storage.Area(config, _home);
         string root = config.GameDirectory;
         if (!Game.Exists(root))
             throw new DirectoryNotFoundException(Text["WrongPath"]);
 
-        var snapshot = Game.Scan(Game.DirectoryFor(root));
+        var snapshot = scanned ?? Game.Scan(Game.DirectoryFor(root));
         var histories = Storage.Read<History[]>(Path.Combine(newArea, "nexus-cache.json"), []);
         var links = Storage.Read<List<Link>>(Path.Combine(newArea, "mods.json"), []);
         _api = nexus;
@@ -158,6 +175,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
         CanWrite = allowChanges;
         _draft = null;
         _failed.Clear();
+        _checked.Clear();
         _cache.Clear();
         foreach (var history in histories)
             _cache[history.GroupId] = history;
@@ -166,7 +184,6 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
         Search = "";
         Filter = 0;
         Rebuild();
-        Message = $"{_snapshot.Mods.Count} {Text["Scan"]}";
         Storage.Write(Path.Combine(_home, "settings.json"), config);
         OnPropertyChanged(string.Empty);
     }
@@ -177,7 +194,6 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
         Config = Config with { Language = language };
         Text = new(language);
         Storage.Write(Path.Combine(_home, "settings.json"), Config);
-        Message = $"{_snapshot.Mods.Count} {Text["Scan"]}";
         Rebuild();
         OnPropertyChanged(string.Empty);
     }
@@ -186,8 +202,41 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
     {
         _snapshot = Game.Scan(Mods);
         Rebuild(select);
-        Message = _snapshot.Warnings.Count == 0 ? $"{_snapshot.Mods.Count} {Text["Scan"]}" : Text["Broken"] + " · " + string.Join(", ", _snapshot.Warnings);
     }
+
+    /// <summary> Schreibzugriff bei Abwahl oder Ordnerwechsel bereits vor dem neuen Scan sperren. </summary>
+    public void RevokeChanges()
+    {
+        CanWrite = false;
+        OnPropertyChanged(nameof(CanWrite));
+        OnPropertyChanged(nameof(DragHelp));
+    }
+
+    /// <summary> Die Dateisystemabfrage läuft außerhalb des UI-Threads, die Anzeige bleibt bedienbar. </summary>
+    public async Task<Snapshot> ScanAsync(Settings settings, CancellationToken token)
+    {
+        Activity = new Texts(settings.Language)["Scanning"];
+        Step = "";
+        string title = Activity;
+        var progress = new Progress<string>(value =>
+        {
+            if (Activity == title)
+                Step = value;
+        });
+        try
+        {
+            return await Task.Run(() => Game.Scan(Game.DirectoryFor(settings.GameDirectory), progress, token), token);
+        }
+        finally { FinishActivity(); }
+    }
+
+    public async Task RescanAsync(CancellationToken token)
+    {
+        _snapshot = await ScanAsync(Config, token);
+        Rebuild();
+    }
+
+    public void FinishActivity() => (Activity, Step) = ("", "");
 
     public void ApplyFilter()
     {
@@ -197,13 +246,13 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
     }
 
     /// <summary> Nur ein bestätigter Download für die ausgewählte Release-ID gelangt ins temporäre Archiv. </summary>
-    public async Task DownloadAsync(Nxm ticket, Release file, string path, CancellationToken token)
+    public async Task<string> DownloadAsync(Nxm ticket, Release file, IProgress<long> progress, CancellationToken token)
     {
         if (!CanWrite)
             throw new InvalidOperationException(Text["NoWrite"]);
-        var progress = new Progress<long>(n => Message = $"{file.Name}    ·    {n / 1048576d:N1} / {file.Bytes / 1048576d:N1} MiB");
-        await Api.DownloadAsync(ticket, file, path, progress, token);
+        string archive = await DownloadStore.ReceiveAsync(DownloadDirectory, file, path => Api.DownloadAsync(ticket, file, path, progress, token));
         Downloads.Record(file, DateTimeOffset.UtcNow);
+        return archive;
     }
 
     public Task<(string Title, List<History> Groups, DateTimeOffset? LastDownload)> LookupAsync(int id, CancellationToken token, bool includeLastDownload = false) =>
@@ -234,48 +283,50 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
     }
 
     /// <summary> Prüft pro Dateireihe einmal und kennzeichnet fehlgeschlagene Abrufe explizit. </summary>
-    public async Task CheckAsync(CancellationToken token)
+    public async Task CheckAsync(CancellationToken token, bool rescan = true)
     {
-        Refresh();
-        if (_links.Count == 0)
-        {
-            Message = Text["NoLinks"];
-            return;
-        }
-        if (_api == null)
-        {
-            Message = Text["NoKey"];
-            return;
-        }
+        if (rescan)
+            await RescanAsync(token);
+        if (!CanCheck)
+            throw new InvalidOperationException(Text[_links.Count == 0 ? "NoLinks" : "NoKey"]);
 
+        var groups = _links.DistinctBy(l => l.GroupId).ToArray();
         _failed.Clear();
-        int n = 0;
-        foreach (var link in _links.DistinctBy(l => l.GroupId))
+        _checked.Clear();
+        Activity = Text["Checking"];
+        try
         {
-            token.ThrowIfCancellationRequested();
-            Message = $"{++n} / {_links.Count}  ·  {link.Name}";
-            try
+            for (int i = 0; i < groups.Length; i++)
             {
-                _cache[link.GroupId] = await Api.VersionsAsync(link.ModId, link.GroupId, token);
+                token.ThrowIfCancellationRequested();
+                var link = groups[i];
+                Step = $"{i + 1} / {groups.Length}   ·   {link.Name}";
+                try
+                {
+                    _cache[link.GroupId] = await Api.VersionsAsync(link.ModId, link.GroupId, token);
+                    _checked.Add(link.GroupId);
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.TooManyRequests)
+                {
+                    _failed.UnionWith(groups.Skip(i).Select(l => l.GroupId));
+                    throw;
+                }
+                catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException)
+                {
+                    _failed.Add(link.GroupId);
+                }
             }
-            catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.TooManyRequests)
-            {
-                _failed.UnionWith(_links.Skip(n - 1).Select(l => l.GroupId));
-                Rebuild();
-                throw;
-            }
-            catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException)
-            {
-                _failed.Add(link.GroupId);
-            }
+            StoreCache();
         }
-        StoreCache();
-        Rebuild();
-        Message = $"{Text["Updated"]} · {n - _failed.Count}    {Text["Errors"]} · {_failed.Count}";
+        finally
+        {
+            FinishActivity();
+            Rebuild();
+        }
     }
 
     /// <summary> Bestehende Ordner nur ersetzen, wenn die Zuordnung vor dem Entpacken feststand. </summary>
-    public string Install(Installer prepared, Entry entry, Release file)
+    public async Task<string> InstallAsync(Installer prepared, Entry entry, Release file)
     {
         if (!CanWrite)
             throw new InvalidOperationException(Text["NoWrite"]);
@@ -287,8 +338,10 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
         if (next.Any(l => l.Folder.Equals(prepared.Folder, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException(Text["Duplicate"]);
         next.Add(entry.Source with { Folder = prepared.Folder, Installed = file, Target = null, Digest = prepared.Digest, ExpectedDigest = null });
-        string backup = prepared.Commit(entry.Local, () => SaveLinks(next));
-        Refresh(prepared.Folder);
+        string backup = await Task.Run(() => prepared.Commit(entry.Local, () => Storage.Write(LinkFile, next)));
+        _links = next;
+        _snapshot = await Task.Run(() => Game.Scan(Mods));
+        Rebuild(prepared.Folder);
         return backup;
     }
 

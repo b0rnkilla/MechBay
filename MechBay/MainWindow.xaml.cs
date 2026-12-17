@@ -65,7 +65,7 @@ public partial class MainWindow : Window
 
     private static Visibility ShowIf(bool condition) => condition ? Visibility.Visible : Visibility.Collapsed;
 
-    private static void Browse(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    internal static void Browse(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 
     private void RenderRow()
     {
@@ -107,22 +107,21 @@ public partial class MainWindow : Window
         if (_accept != null)
             _accept(ticket);
         else
-            _vm.Message = T["NxmMismatch"];
+            Report(new InvalidOperationException(T["NxmMismatch"]));
     }
 
-    private void Report(Exception ex)
+    internal string ErrorText(Exception ex) => ex switch
     {
-        string message = ex switch
-        {
-            HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => T["AuthError"],
-            HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => T["RateLimit"],
-            IOException { Message: "MechWarrior" or "MechWarrior-Win64-Shipping" or "MW5-LoadOrderConfigurator" } => T["Readme"],
-            InvalidDataException => $"{T["Error"]} · {ex.Message}",
-            _ => ex.Message
-        };
-        _vm.Message = message;
-        MessageBox.Show(this, message, T["Error"], MessageBoxButton.OK, MessageBoxImage.Warning);
-    }
+        HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => T["AuthError"],
+        HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => T["RateLimit"],
+        IOException { Message: "MechWarrior" or "MechWarrior-Win64-Shipping" } => T["Readme"],
+        InvalidDataException { Message: "Archive size" } => T["SizeMismatch"],
+        HttpRequestException => T["NetworkError"],
+        _ => ex.Message
+    };
+
+    private void Report(Exception ex) =>
+        MessageBox.Show(this, ErrorText(ex), T["Error"], MessageBoxButton.OK, MessageBoxImage.Warning);
 
     private async Task RunAsync(Func<CancellationToken, Task> work)
     {
@@ -136,16 +135,14 @@ public partial class MainWindow : Window
         {
             await work(cts.Token);
         }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested)
-        {
-            _vm.Message = T["Declined"];
-        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Report(ex);
         }
         finally
         {
+            _vm.FinishActivity();
             _pending = null;
             Workspace.IsEnabled = true;
             _vm.Busy = false;
@@ -159,14 +156,33 @@ public partial class MainWindow : Window
         catch (Exception ex) { Report(ex); }
     }
 
-    private void Configure(Settings current, bool first)
+    private async Task ConfigureAsync(Settings current, bool first)
     {
         var lang = new Texts(current.Language);
         var sheet = new Sheet(this, lang[first ? "Welcome" : "Settings"], lang["Cancel"], 660, $"MechBay v{App.Version}");
         var languages = sheet.Add(new ComboBox { ItemsSource = new[] { "Deutsch", "English" }, SelectedIndex = current.Language == "en" ? 1 : 0 });
         sheet.Note(lang["Intro"]);
         var folder = sheet.Add(new TextBox { Text = current.GameDirectory });
-        var browse = sheet.Add(new Button { Content = lang["Choose"], Margin = new(0, 7, 0, 8), HorizontalAlignment = HorizontalAlignment.Left });
+        var folders = sheet.Add(new WrapPanel { Margin = new(0, 7, 0, 8) });
+        var browse = new Button { Content = lang["Choose"], Margin = new(0, 0, 8, 0) };
+        folders.Children.Add(browse);
+        if (!first)
+        {
+            void AddFolder(string key, string directory)
+            {
+                var button = new Button { Content = lang[key], ToolTip = directory, Margin = new(0, 0, 8, 0), Padding = new(9, 7, 9, 7) };
+                button.Click += (_, _) =>
+                {
+                    if (Directory.Exists(directory))
+                        Guard(() => Browse(directory));
+                    else
+                        MessageBox.Show(sheet, lang[key == "BackupsFolder" ? "NoBackups" : "NoArchives"], "MechBay");
+                };
+                folders.Children.Add(button);
+            }
+            AddFolder("BackupsFolder", Installer.BackupRoot(_vm.Mods));
+            AddFolder("DownloadsFolder", _vm.DownloadDirectory);
+        }
         browse.Click += (_, _) =>
         {
             string root = Game.RootFromInput(folder.Text);
@@ -221,9 +237,7 @@ public partial class MainWindow : Window
         if (change != null)
             Storage.SetKey(change);
         var config = new Settings(languages.SelectedIndex == 1 ? "en" : "de", path, automatic.IsChecked == true);
-        _vm.Open(config, write.IsChecked == true);
-        RefreshLabels();
-        ScheduleCheck();
+        await LoadAsync(config, write.IsChecked == true);
     }
 
     /// <summary> Nach Rückkehr aus den Windows-Einstellungen die tatsächliche Auswahl erneut prüfen. </summary>
@@ -273,10 +287,22 @@ public partial class MainWindow : Window
         Refresh();
     }
 
-    private void ScheduleCheck()
+    /// <summary> Beim Öffnen nur einmal lokal einlesen und danach die eingerichteten Dateireihen abfragen. </summary>
+    private async Task LoadAsync(Settings config, bool allowChanges)
     {
-        if (_vm.Config.CheckOnStartup && _vm.Rows.Any(r => r.Data.Source != null))
-            Dispatcher.InvokeAsync(() => RunAsync(_vm.CheckAsync), DispatcherPriority.Background);
+        await RunAsync(async token =>
+        {
+            // Eine entzogene Freigabe bleibt auch dann aus, wenn die anschließende Ordnerprüfung abgebrochen wird.
+            if (!allowChanges || !string.Equals(config.GameDirectory, _vm.Config.GameDirectory, StringComparison.OrdinalIgnoreCase))
+                _vm.RevokeChanges();
+            var snapshot = await _vm.ScanAsync(config, token);
+            _vm.Open(config, allowChanges, snapshot);
+            RefreshLabels();
+            if (config.CheckOnStartup && _vm.CanCheck)
+                await _vm.CheckAsync(token, rescan: false);
+        });
+        if (_vm.Mods.Length == 0)
+            Close();
     }
 
     /// <summary> Bei unbekannten lokalen Mods kann die ID direkt hinter dem letzten Schrägstrich ergänzt werden. </summary>
@@ -323,8 +349,9 @@ public partial class MainWindow : Window
         if (sheet.ShowDialog() != true)
             return;
 
-        _vm.Message = T["Loading"];
+        _vm.Activity = T["Lookup"];
         var (title, groups, lastDownload) = await _vm.LookupAsync(mod, token, includeLastDownload: true);
+        _vm.FinishActivity();
         var versions = groups.SelectMany(g => g.Versions).Where(v => v.Category is not ("removed" or "archived")).ToList();
         if (versions.Count == 0)
             throw new InvalidOperationException(T["Unavailable"]);
@@ -369,17 +396,15 @@ public partial class MainWindow : Window
         }
         old.Click += (_, _) => Fill();
         Fill();
-        _vm.Message = title;
         if (picker.ShowDialog() != true || fileList.Selected is not Release selected)
             return;
         _vm.Bind(selected, groups.Single(g => g.GroupId == selected.GroupId), local.SelectedIndex > 0 ? locals[local.SelectedIndex - 1] : null, installed.IsChecked == true);
-        _vm.Message = T["Saved"] + " · " + selected.Name;
     }
 
     private async Task DownloadAsync(Entry entry, CancellationToken token)
     {
         var release = entry.Download ?? throw new InvalidOperationException(T["NoDownload"]);
-        string archive;
+        string? manual = null;
         Nxm? ticket = null;
         var prompt = new Sheet(this, release.Name, T["Cancel"]);
         prompt.Note(release.Label);
@@ -413,47 +438,11 @@ public partial class MainWindow : Window
             var open = new OpenFileDialog { Filter = "Mod (*.zip, *.rar, *.7z)|*.zip;*.rar;*.7z" };
             if (open.ShowDialog(this) != true)
                 return;
-            archive = open.FileName;
+            manual = open.FileName;
         }
-        else
-            archive = Path.Combine(_vm.Area, $"{Guid.NewGuid():N}.download");
-
-        try
-        {
-            _vm.Message = T["Loading"] + "  " + release.Name;
-            if (ticket != null)
-                await _vm.DownloadAsync(ticket, release, archive, token);
-            using var installer = new Installer(_vm.Mods);
-            try
-            {
-                await Task.Run(() => installer.PrepareAsync(archive, release, entry.Source?.ExpectedDigest, token), token);
-            }
-            catch (InvalidDataException ex)
-            {
-                throw new InvalidDataException(T["WrongArchive"] + " · " + ex.Message, ex);
-            }
-            if (entry.Local != null && !installer.Folder.Equals(entry.Local.Folder, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(T["WrongArchive"]);
-            var confirm = new Sheet(this, T["Confirm"], T["Cancel"]);
-            confirm.Note($"{installer.Name}   ·   {installer.Folder}");
-            confirm.Note($"{entry.Version}  →  {release.Version}   ·   Nexus #{release.ModId}   ·   {release.FileId}");
-            confirm.Note("SHA-256   " + installer.Digest);
-            confirm.Note(T["Sure"]);
-            confirm.Note(T["Readme"]);
-            if (!confirm.Confirm(T["Install"]))
-            {
-                _vm.Message = T["Declined"];
-                return;
-            }
-            token.ThrowIfCancellationRequested();
-            string backup = _vm.Install(installer, entry, release);
-            _vm.Message = T["Success"] + "   ·   " + T["Backup"] + "   " + backup;
-        }
-        finally
-        {
-            if (ticket != null)
-                File.Delete(archive);
-        }
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        var download = new DownloadWindow(this, _vm, entry, release, ticket, manual, token) { Owner = this };
+        download.ShowDialog();
     }
 
     private void Apply(IEnumerable<LocalMod> items)
@@ -461,9 +450,8 @@ public partial class MainWindow : Window
         if (!_vm.CanWrite)
             throw new InvalidOperationException(T["NoWrite"]);
         using var installer = new Installer(_vm.Mods);
-        string backup = installer.Apply(items);
+        installer.Apply(items);
         _vm.Refresh();
-        _vm.Message = T["Backup"] + " · " + backup;
     }
 
     private async Task ProfilesAsync(CancellationToken token)
@@ -487,7 +475,6 @@ public partial class MainWindow : Window
             if (save.ShowDialog(this) == true)
             {
                 Storage.Write(save.FileName, Profiles.Create(title, _vm.GameVersion, _vm.Rows.Select(r => r.Data)));
-                _vm.Message = T["Saved"] + " · " + save.FileName;
             }
             return;
         }
@@ -530,15 +517,19 @@ public partial class MainWindow : Window
                 Apply(changes);
             return;
         }
+        _vm.Activity = T["ProfilesStage"];
         int count = await _vm.PlanAsync(profile, token);
-        _vm.Message = $"{T["Queue"]} · {_vm.Queue.Count()}    {T["ProfileMissing"]} · {count}";
+        _vm.FinishActivity();
+        var result = new Sheet(this, T["Profiles"], T["Close"]);
+        result.Note($"{T["Queue"]} · {_vm.Queue.Count()}    {T["ProfileMissing"]} · {count}");
+        result.ShowDialog();
     }
 
     #endregion
 
     #region Events
 
-    private void Start(object sender, RoutedEventArgs e)
+    private async void Start(object sender, RoutedEventArgs e)
     {
         var settings = new Settings();
         try
@@ -548,12 +539,10 @@ public partial class MainWindow : Window
             settings = Storage.Read(Path.Combine(Storage.Home, "settings.json"), settings);
             if (!Game.Exists(settings.GameDirectory))
             {
-                Configure(settings, true);
+                await ConfigureAsync(settings, true);
                 return;
             }
-            _vm.Open(settings, false);
-            RefreshLabels();
-            ScheduleCheck();
+            await LoadAsync(settings, false);
         }
         catch (Exception ex)
         {
@@ -562,7 +551,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private void Preferences(object sender, RoutedEventArgs e) => Guard(() => Configure(_vm.Config, false));
+    private async void Preferences(object sender, RoutedEventArgs e)
+    {
+        try { await ConfigureAsync(_vm.Config, false); }
+        catch (Exception ex) { Report(ex); }
+    }
     private void Cancel(object sender, RoutedEventArgs e) => _pending?.Cancel();
     private void SelectLanguage(object sender, RoutedEventArgs e) => Guard(() =>
     {
@@ -590,8 +583,8 @@ public partial class MainWindow : Window
     }
 
     private void RowSelected(object sender, SelectionChangedEventArgs e) => Dispatcher.BeginInvoke(RenderRow);
-    private void Rescan(object sender, RoutedEventArgs e) => Guard(() => _vm.Refresh());
-    private async void Check(object sender, RoutedEventArgs e) => await RunAsync(_vm.CheckAsync);
+    private async void Rescan(object sender, RoutedEventArgs e) => await RunAsync(_vm.RescanAsync);
+    private async void Check(object sender, RoutedEventArgs e) => await RunAsync(token => _vm.CheckAsync(token));
     private async void Add(object sender, RoutedEventArgs e) => await RunAsync(ct => AddAsync(null, ct));
     private async void ChangeLink(object sender, RoutedEventArgs e) => await RunAsync(ct => AddAsync(_vm.Selected?.Data, ct));
     private async void OpenProfiles(object sender, RoutedEventArgs e) => await RunAsync(ProfilesAsync);

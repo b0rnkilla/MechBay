@@ -79,10 +79,9 @@ internal sealed partial class MainViewModel
             throw new InvalidOperationException(Text["OrderChanged"]);
 
         using var installer = isRunning == null ? new Installer(Mods) : new Installer(Mods, isRunning);
-        string backup = installer.Apply(Changes());
+        installer.Apply(Changes());
         _draft = null;
         _snapshot = Game.Scan(Mods);
         ShowOrder(Selected?.Data.Folder);
-        Message = Text["Backup"] + " · " + backup;
     }
 }

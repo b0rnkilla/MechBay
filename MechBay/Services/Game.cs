@@ -37,15 +37,19 @@ internal static class Game
     }
 
     /// <summary> Nicht lesbare Mods und Zusatzwerkzeuge bleiben unangetastet. </summary>
-    public static Snapshot Scan(string directory)
+    public static Snapshot Scan(string directory, IProgress<string>? progress = null, CancellationToken token = default)
     {
         string list = Path.Combine(directory, "modlist.json");
         var doc = File.Exists(list) ? Storage.Object(list) : new JsonObject();
         var status = doc["modStatus"]?.AsObject() ?? [];
         var result = new Snapshot(doc["gameVersion"]?.ToString() ?? "–", [], []);
-        foreach (var path in Directory.EnumerateDirectories(directory))
+        var directories = Directory.GetDirectories(directory);
+        for (int i = 0; i < directories.Length; i++)
         {
+            token.ThrowIfCancellationRequested();
+            string path = directories[i];
             string name = Path.GetFileName(path);
+            progress?.Report($"{i + 1} / {directories.Length}   ·   {name}");
             try
             {
                 CheckPath(path);
@@ -59,7 +63,7 @@ internal static class Game
                 result.Mods.Add(new(name, mod["displayName"]?.ToString() ?? name, mod["version"]?.ToString() ?? "–",
                     mod["author"]?.ToString() ?? "", mod["buildNumber"]?.ToString() ?? "",
                     Number(state?["defaultLoadOrder"] ?? mod["defaultLoadOrder"]) ?? 0, state?["bEnabled"]?.GetValue<bool>() ?? false,
-                    OriginalOrder: Number(mod["locOriginalLoadOrder"]), Bytes: DirectorySize(path)));
+                    OriginalOrder: Number(mod["locOriginalLoadOrder"]), Bytes: DirectorySize(path, token)));
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -87,13 +91,22 @@ internal static class Game
         double.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) ? n : null;
 
     /// <summary> Nur Dateilängen summieren. Verknüpfungen überspringen, unvollständige Summen nicht anzeigen. </summary>
-    private static long? DirectorySize(string path)
+    private static long? DirectorySize(string path, CancellationToken token)
     {
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false
         };
-        try { return new DirectoryInfo(path).EnumerateFiles("*", options).Sum(f => f.Length); }
+        try
+        {
+            long total = 0;
+            foreach (var file in new DirectoryInfo(path).EnumerateFiles("*", options))
+            {
+                token.ThrowIfCancellationRequested();
+                total = checked(total + file.Length);
+            }
+            return total;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException) { return null; }
     }
 

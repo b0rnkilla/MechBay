@@ -26,7 +26,7 @@ MechBay liest die lokale `modlist.json`, die `mod.json` der Modordner und die do
 
 Mit aktivierter Schreibfreigabe kannst du installierte Mods direkt nach oben oder unten ziehen. Die orange Linie zeigt die Einfügeposition. Bei gefilterter Liste beziehen sich die Positionen weiterhin auf die gesamte Reihenfolge. Die bisherigen Prioritätswerte werden wiederverwendet. Bei Gleichständen hebt MechBay die jeweils höhere Priorität an, bis die Reihenfolge eindeutig ist.
 
-Verschiebe beliebig viele Mods. Orange **LO**-Werte markieren die Änderungen. **Verwerfen** entfernt die Vorschau. Schließe vor **Übernehmen** das Spiel und den Load Order Configurator. MechBay sichert die betroffenen Dateien und schreibt die neue Reihenfolge. Die Aktivierung bleibt erhalten. Du kannst sie bei lokalen Mods separat über **Mod aktivieren** oder **Mod deaktivieren** ändern.
+Verschiebe beliebig viele Mods. Orange **LO**-Werte markieren die Änderungen. **Verwerfen** entfernt die Vorschau. Schließe vor **Übernehmen** das Spiel. MechBay sichert die betroffenen Dateien und schreibt die neue Reihenfolge. Die Aktivierung bleibt erhalten. Du kannst sie bei lokalen Mods separat über **Mod aktivieren** oder **Mod deaktivieren** ändern.
 
 ### Nexus-Zugang für den privaten Test
 
@@ -50,6 +50,8 @@ MechBay verwendet eine übergebene `file_id` als Auswahlhilfe. Prüfe Hauptdatei
 
 **Hochgeladen** zeigt das von Nexus gemeldete Upload-Datum der jeweiligen Dateiversion. **MechBay-Download** zeigt den letzten vollständigen Download dieser Version über MechBay ab Version 0.1.2. Alle Zeiten erscheinen in deiner lokalen Zeitzone. Ein Strich bedeutet, dass die Angabe fehlt. Downloads im Browser und manuell ausgewählte Archive erscheinen nicht im lokalen Verlauf. MechBay speichert diesen separat je Spielinstallation in `downloads.json`. Er enthält nur Versions-IDs und Zeitstempel und bleibt bei einem Profilexport lokal.
 
+Beim Start und beim Übernehmen der Einstellungen liest MechBay die lokalen Mods im Hintergrund ein. Ist die automatische Prüfung aktiviert, fragt MechBay anschließend die verknüpften Dateireihen ab. Die mittige Anzeige nennt Fortschritt und Modname. In der Fußleiste stehen die letzte Übersicht und die Spielversion.
+
 Die Updateprüfung vergleicht die Reihenfolge der Dateiversionen innerhalb derselben Nexus-Dateireihe. Einträge mit unklarer Zuordnung oder fehlgeschlagener Abfrage sind gesondert gekennzeichnet. Die API von Nexus ist teilweise experimentell. Ein Update bestätigt keine Spiel- oder DLC-Kompatibilität. Bei externen Änderungen an einer verknüpften Mod die Zuordnung erneut überprüfen.
 
 ### Nexus-Links in MechBay öffnen
@@ -64,16 +66,22 @@ Ab Version 0.1.7 aktualisiert MechBay beim normalen Start seinen eigenen registr
 
 **Vorgemerkt** bedeutet, dass eine konkrete Zieldatei in der Warteschlange steht. Die Zahl der Updates zählt nur Einträge im Status **Update**. Das Öffnen von **Downloads** startet keinen Download. Ohne Schreibfreigabe kannst du die Nexus-Seite aufrufen und mit dem Browser herunterladen. Das Archiv bleibt am Speicherort deines Browsers.
 
-1. Schließe Spiel und Load Order Configurator. Erlaube Änderungen nur, wenn du tatsächlich installieren willst.
+1. Schließe MW5. Erlaube Änderungen nur, wenn du tatsächlich installieren willst.
 2. Öffne **Downloads**, wähle eine Datei und klicke auf **Download bestätigen**. Über **Auf Nexus öffnen** gelangst du zur Downloadseite.
 3. Mit aktiver `nxm://`-Verknüpfung und Schreibfreigabe öffnet MechBay bei unterstützten Dateien die Dateiliste. Lass den MechBay-Dialog offen, klicke bei der gewünschten Version auf **Mod manager download** und bestätige die Übergabe an MechBay im Browser. Alternativ lädst du die Datei über **Manual download** herunter und wählst sie in MechBay über **Archiv auswählen** aus.
 4. MechBay entpackt das Archiv zunächst in einen temporären Ordner unter `MW5Mercs\.MechBay`. Kontrolliere Archiv, Dateiversion und Ziel. Erst nach **Installieren** übernimmt MechBay die Mod in `MW5Mercs\Mods`. Neue Mods werden deaktiviert installiert. Eine bestehende Installation behält ihre Priorität, Aktivierung und ihr Verzeichnis `Config`.
 
-Bei der Übernahme über `nxm://` liegt das Archiv nur vorübergehend unter `%LOCALAPPDATA%\MechBay\Installations`. MechBay entfernt diese temporäre Datei auch beim Abbrechen. Nach erfolgreicher Installation verschwindet die Vormerkung. Die neueste bekannte Version einer nicht fixierten Dateireihe erhält den Status **Aktuell**.
+Im Downloadfenster siehst du die geladene Datenmenge und den Fortschritt. Nach der Meldung **Download abgeschlossen** kannst du den Nexus-Tab schließen. Prüfe Zielordner und Version und bestätige mit **Installieren**. Nach erfolgreicher Installation verschwindet die Vormerkung. Die neueste bekannte Version einer nicht fixierten Dateireihe erhält den Status **Aktuell**.
 
-Beim manuellen Import musst du die Identität des Archivs selbst bestätigen. Die Größenprüfung und die lokal berechnete SHA-256-Prüfsumme allein belegen die Herkunft nicht. Installiere nur vertrauenswürdige Mods. Ausführbare Zusatzprogramme, mehrere Modordner in einer Datei und komplexe Installationen mit Plugins unterstützt der erste Installer nicht. Unterstützt werden ZIP, 7z und RAR mit einem einzelnen Modordner, `mod.json` und mindestens einer PAK-Datei. Ein anderer Zielordner als der zugeordnete wird nicht überschrieben.
+MechBay speichert eigene Downloads unter `%LOCALAPPDATA%\MechBay\Installations\<Kennung>\Downloads`. Unvollständige Übertragungen und nach erfolgreicher Installation nicht mehr benötigte Archive werden entfernt. Bleibt ein vollständig geladenes Archiv nach einem Fehler oder Abbruch übrig, findest du es über **Downloadordner öffnen** im Ergebnisfenster und in den Einstellungen. Manuell ausgewählte Archive bleiben immer an ihrem ursprünglichen Speicherort.
 
-Vor Schreibvorgängen werden Sicherungen unter `MW5Mercs\.MechBay` abgelegt. Alte Sicherungen werden nicht automatisch gelöscht. Bei großen Mods auf ausreichend freien Speicherplatz achten. Bei einer fehlgeschlagenen Übernahme versucht MechBay, den ursprünglichen Stand direkt wiederherzustellen. Ein Prozessabbruch oder Stromausfall kann eine manuelle Wiederherstellung aus dem Sicherungsordner erfordern.
+Beim manuellen Import musst du die Identität des Archivs selbst bestätigen. MechBay vergleicht die Datei intern mit der Prüfsumme eines importierten Profils, sofern vorhanden. Installiere nur vertrauenswürdige Mods. Ausführbare Zusatzprogramme, mehrere Modordner in einer Datei und komplexe Installationen mit Plugins unterstützt der erste Installer nicht. Unterstützt werden ZIP, 7z und RAR mit einem einzelnen Modordner, `mod.json` und mindestens einer PAK-Datei. Ein anderer Zielordner als der zugeordnete wird nicht überschrieben.
+
+### Sicherungen
+
+**Sicherungsordner öffnen** in den Einstellungen öffnet `MW5Mercs\.MechBay`. Bei einem Update enthält `Backup-JJJJ-MM-TT-HHmmss` die bisherige `modlist.json` und den bisherigen Modordner unter seinem tatsächlichen Namen. Änderungen der Prioritäten und der Aktivierung werden getrennt unter `Order-JJJJ-MM-TT-HHmmss` gesichert. Die Zeitangabe ist lokal. Gibt es in derselben Sekunde weitere Sicherungen, hängt MechBay eine laufende Nummer an.
+
+Bei einem Fehler während des Austauschs versucht MechBay, den ursprünglichen Stand direkt wiederherzustellen. Eine spätere Wiederherstellung erfolgt manuell. Beachte dabei, dass die gesicherte `modlist.json` die gesamte damalige Modliste enthält. Vorhandene Sicherungen bleiben erhalten. Bei großen Mods auf ausreichend freien Speicherplatz achten.
 
 ### Profile
 

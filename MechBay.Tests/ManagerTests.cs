@@ -105,7 +105,16 @@ public sealed class ManagerTests : IDisposable
         var original = new Release(178, "11", "21", 14697, "A", "alpha", "optional", 1, 4);
         vm.Bind(original, new History("11", DateTimeOffset.UtcNow, [original]), vm.Find("Better_AO")!.Local, true);
         Assert.Equal("Current", vm.Find("Better_AO")!.State);
+        var steps = new List<string>();
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(vm.Step))
+                steps.Add(vm.Step);
+        };
         await vm.CheckAsync(default);
+        Assert.Contains("1 / 1   ·   A", steps);
+        Assert.Empty(vm.Activity);
+        Assert.Equal("Geprüfte Dateireihen · 1     Hinweise · 0", vm.Footer);
         Assert.Equal("Update", vm.Find("Better_AO")!.State);
         Assert.Equal(before, Tree(game));
         Assert.False(Directory.Exists(Path.Combine(game, "MW5Mercs", ".MechBay")));
@@ -156,9 +165,11 @@ public sealed class ManagerTests : IDisposable
 
         using var stage = new Installer(vm.Mods, _ => false);
         await stage.PrepareAsync(archive, file, null, default);
-        string backup = vm.Install(stage, entry, file);
+        string backup = await vm.InstallAsync(stage, entry, file);
+        Assert.Matches(@"^Backup-\d{4}-\d{2}-\d{2}-\d{6}$", Path.GetFileName(backup));
+        Assert.True(File.Exists(Path.Combine(backup, "modlist.json")));
         Assert.True(File.Exists(archive));
-        Assert.True(File.Exists(Path.Combine(backup, "Original", "mod.json")));
+        Assert.True(File.Exists(Path.Combine(backup, FOLDER, "mod.json")));
         Assert.Equal("Current", vm.Find(FOLDER)!.State);
         Assert.DoesNotContain(vm.Queue, row => row.Data.Folder == FOLDER);
         vm.Open(settings, false);
@@ -183,8 +194,8 @@ public sealed class ManagerTests : IDisposable
         var file = entry.Download!;
         using var stage = new Installer(vm.Mods, _ => false);
         await stage.PrepareAsync(TestGame.Package(_root, file), file, null, default);
-        string backup = vm.Install(stage, entry, file);
-        Assert.True(File.Exists(Path.Combine(backup, "Original", "Paks", "stale.pak")));
+        string backup = await vm.InstallAsync(stage, entry, file);
+        Assert.True(File.Exists(Path.Combine(backup, entry.Folder, "Paks", "stale.pak")));
         Assert.False(File.Exists(Path.Combine(mod, "Paks", "stale.pak")));
         Assert.Equal("setting = 47", File.ReadAllText(config));
         Assert.Equal(35, Storage.Object(Path.Combine(mod, "mod.json"))["defaultLoadOrder"]!.GetValue<double>());
@@ -211,7 +222,6 @@ public sealed class ManagerTests : IDisposable
     [Theory]
     [InlineData("MechWarrior")]
     [InlineData("MechWarrior-Win64-Shipping")]
-    [InlineData("MW5-LoadOrderConfigurator")]
     public void RunningProgramsBlockBothInstallationAndLoadOrderChanges(string process)
     {
         string mods = Game.DirectoryFor(TestGame.Prepare(_root));
@@ -369,7 +379,7 @@ public sealed class ManagerTests : IDisposable
         long expiry = DateTimeOffset.UtcNow.AddMinutes(2).ToUnixTimeSeconds();
         var wrong = Nxm.Parse($"nxm://mechwarrior5mercenaries/mods/459/files/123?key=example&expires={expiry}");
         Assert.NotNull(wrong);
-        await Assert.ThrowsAsync<InvalidDataException>(() => vm.DownloadAsync(wrong, file, Path.Combine(_root, "wrong"), default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => vm.DownloadAsync(wrong, file, new Progress<long>(), default));
         Assert.Null(vm.Downloads.Last(file));
         Assert.False(File.Exists(Path.Combine(vm.Area, "downloads.json")));
     }
@@ -422,6 +432,40 @@ public sealed class ManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadStoreSeparatesRetriesAndRemovesIncompleteFiles()
+    {
+        var file = TestGame.Catalog[0].Latest! with { Bytes = 6, Name = "../outside" };
+        byte[] bytes = [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C];
+        string first = await DownloadStore.ReceiveAsync(_root, file, path => File.WriteAllBytesAsync(path, bytes));
+        string second = await DownloadStore.ReceiveAsync(_root, file, path => File.WriteAllBytesAsync(path, bytes));
+        Assert.EndsWith(".7z", first);
+        Assert.NotEqual(first, second);
+        Assert.Equal(_root, Path.GetDirectoryName(first));
+        Assert.Equal(bytes, File.ReadAllBytes(first));
+        await Assert.ThrowsAsync<InvalidDataException>(() => DownloadStore.ReceiveAsync(_root, file, path => File.WriteAllBytesAsync(path, [1])));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => DownloadStore.ReceiveAsync(_root, file, async path =>
+        {
+            await File.WriteAllBytesAsync(path, [1, 2]);
+            throw new OperationCanceledException();
+        }));
+        Assert.Empty(Directory.GetFiles(_root, "*.part"));
+        Assert.Equal(2, Directory.GetFiles(_root).Length);
+    }
+
+    [Fact]
+    public async Task CancellingLocalScanKeepsTheOriginalSnapshot()
+    {
+        var vm = new MainViewModel(_root);
+        vm.Open(TestGame.CreateSettings(_root), false);
+        var before = vm.Rows;
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => vm.RescanAsync(stop.Token));
+        Assert.Same(before, vm.Rows);
+        Assert.Empty(vm.Activity);
+    }
+
+    [Fact]
     public async Task BrowserTicketDownloadsPendingCockpitGlassAndWaitsForInstall()
     {
         const string FOLDER = "CockpitGlass";
@@ -438,12 +482,13 @@ public sealed class ManagerTests : IDisposable
         vm.Bind(file, new History(file.GroupId, DateTimeOffset.UtcNow, [file]), vm.Find(FOLDER)!.Local, false);
         var ticket = Nxm.Parse($"nxm://mechwarrior5mercenaries/mods/256/files/90006?key=test%2Bvalue&expires={expiry}");
         Assert.NotNull(ticket);
-        string archive = Path.Combine(vm.Area, "test.download");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => vm.DownloadAsync(ticket, file, archive, default));
-        Assert.False(File.Exists(archive));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => vm.DownloadAsync(ticket, file, new Progress<long>(), default));
+        Assert.False(Directory.Exists(vm.DownloadDirectory));
 
         vm.Open(settings, true);
-        await vm.DownloadAsync(ticket, file, archive, default);
+        string archive = await vm.DownloadAsync(ticket, file, new Progress<long>(), default);
+        Assert.EndsWith(".zip", archive);
+        Assert.Equal(vm.DownloadDirectory, Path.GetDirectoryName(archive));
         Assert.NotNull(vm.Downloads.Last(file));
         Assert.Equal(zip, File.ReadAllBytes(archive));
         using var stage = new Installer(vm.Mods, _ => false);
@@ -452,8 +497,8 @@ public sealed class ManagerTests : IDisposable
         Assert.Equal(original, Tree(vm.Mods));
         var entry = vm.Find(FOLDER)!;
         Assert.Equal("Pending", entry.State);
-        string backup = vm.Install(stage, entry, file);
-        Assert.True(File.Exists(Path.Combine(backup, "Original", "mod.json")));
+        string backup = await vm.InstallAsync(stage, entry, file);
+        Assert.True(File.Exists(Path.Combine(backup, FOLDER, "mod.json")));
         var updated = vm.Find(FOLDER)!;
         Assert.Equal("Current", updated.State);
         Assert.True(updated.Local!.Enabled);
@@ -478,7 +523,7 @@ public sealed class ManagerTests : IDisposable
             }
         using var installer = new Installer(vm.Mods, _ => false);
         await installer.PrepareAsync(file, release, null, default);
-        vm.Install(installer, vm.Find("Nexus-178-1782")!, release);
+        await vm.InstallAsync(installer, vm.Find("Nexus-178-1782")!, release);
         Assert.Null(vm.Downloads.Last(release));
         var row = vm.Find("Example")!;
         Assert.False(row.Local!.Enabled);
@@ -519,7 +564,7 @@ public sealed class ManagerTests : IDisposable
     }
 
     /// <summary> Die Archivanforderung darf weder API-Key noch Browserfreigabe an den Dateiserver weiterreichen. </summary>
-    private sealed class FakeDownload(byte[] archive) : HttpMessageHandler
+    internal sealed class FakeDownload(byte[] archive) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -529,7 +574,7 @@ public sealed class ManagerTests : IDisposable
         }
     }
 
-    private sealed class FakeApi(string? graphReply = null, HttpStatusCode graphStatus = HttpStatusCode.OK) : HttpMessageHandler
+    internal sealed class FakeApi(string? graphReply = null, HttpStatusCode graphStatus = HttpStatusCode.OK) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
