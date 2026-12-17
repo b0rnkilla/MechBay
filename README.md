@@ -2,20 +2,19 @@
 
 MechBay ist ein Windows-Modmanager für *MechWarrior 5 Mercenaries*. Die erste Testversion prüft verknüpfte Nexus-Dateien auf Updates. Der Benutzer entscheidet über jede Installation. Die Oberfläche lässt sich zwischen Deutsch und Englisch umschalten.
 
-## Ohne Spiel testen
+## Einrichtung
 
-1. Starte `MechBay.exe` und wähle **Demo starten**. Beim späteren Start öffnet das Zahnrad die Einrichtung erneut. Alternativ startet `MechBay.exe --demo` die Demo direkt.
-2. Wähle **Yet Another Mechlab** und **Demo-Update testen**. MechBay erzeugt ein kleines ZIP-Archiv mit synthetischen Testdateien. Bestätige die Installation und prüfe, ob die Priorität 35 erhalten bleibt.
-3. Öffne **Mod hinzufügen** und lade das Beispiel 178. Teste **Cockpit Light** und **Better AO** nacheinander. Beide verwenden dieselbe Modseite und haben eigene Dateireihen.
-4. Über **Profile** kannst du ein Profil exportieren und wieder einlesen. Nicht zugeordnete Dateien werden ausdrücklich markiert. Demo-IDs dienen nur zum Testen.
-
-Die Demo enthält 14 Beispielmods und keine echten Spieldaten. Sie behält ihren Zustand in `%LOCALAPPDATA%\MechBay\Demo`. Die Demo benötigt keinen Nexus-Account und lädt keine Mods aus dem Internet.
-
-## Eigene Installation
+Beim ersten Start öffnet MechBay die Einstellungen. Später erreichst du sie über das Zahnrad oben rechts. Über die deutsche oder britische Flagge wählst du die Sprache direkt aus.
 
 Klicke in den Einstellungen auf **MechWarrior.exe auswählen** und wähle die Datei im Spielordner. MechBay prüft, ob der Unterordner `MW5Mercs\Mods` vorhanden ist, und übernimmt den Spielordner. Du kannst auch den Datei- oder Ordnerpfad direkt einfügen. Bestehende Pfade bleiben gültig. Oben rechts in den Einstellungen steht die MechBay-Version.
 
-Ohne ausdrückliche Freigabe für die aktuelle Sitzung bleibt das Spiel schreibgeschützt. MechBay liest die lokale `modlist.json`, die `mod.json` der Modordner und die dort hinterlegten Workshop-Verweise. Ordner ohne `mod.json` werden ignoriert. Workshop-Abonnements und Workshop-Ordner werden nicht verändert.
+### Zugriff auf den Spielordner
+
+Standardmäßig liest MechBay den Spielordner nur. Die Windows-Ordnerrechte bleiben unverändert. Du kannst Mods zuordnen, Updates prüfen, Dateien vormerken und Profile vergleichen. MechBay speichert Zuordnungen und Einstellungen im eigenen Datenverzeichnis.
+
+Aktiviere für Installationen, das Ein- und Ausschalten von Mods oder Änderungen der Ladereihenfolge **Änderungen im Spielordner für diese Sitzung erlauben** und klicke auf **Übernehmen**. Du bestätigst die Änderungen anschließend einzeln oder für das ausgewählte Profil. Beim nächsten Start ist die Freigabe wieder aus.
+
+MechBay liest die lokale `modlist.json`, die `mod.json` der Modordner und die dort hinterlegten Workshop-Verweise. Ordner ohne `mod.json` werden ignoriert. Workshop-Abonnements und Workshop-Ordner werden nicht verändert.
 
 ### Nexus-Zugang für den privaten Test
 
@@ -29,9 +28,9 @@ MechBay speichert den Schlüssel mit Windows-DPAPI für das aktuelle Konto versc
 
 ### Dateien verknüpfen
 
-Wähle die Mod oder **Mod hinzufügen** und füge eine Nexus-URL ein. **Im Browser öffnen** zeigt die vollständige Dateiliste der Mod im Standardbrowser. So kannst du bei Nexus die Angaben „Downloaded“ und „Date uploaded“ vergleichen, während der Dialog offen bleibt. Der Button steht auch in der Dateiauswahl zur Verfügung.
+Wähle die Mod oder **Mod hinzufügen** und füge eine Nexus-URL ein. Nach **Dateien laden** öffnet sich die Dateiauswahl. Dort zeigt **Im Browser öffnen** die vollständige Dateiliste der Mod im Standardbrowser. So kannst du bei Nexus die Angaben „Downloaded“ und „Date uploaded“ vergleichen, während der Dialog offen bleibt.
 
-Mit **Dateien laden** ruft MechBay die Dateien ab und verwendet eine übergebene `file_id` als Auswahlhilfe. Prüfe Hauptdatei oder Variante, Version und lokalen Ordner. Bestätige die bereits installierte Version nur, wenn du sie kennst. Andernfalls wird die gewählte Datei vorgemerkt. Ein bloßer Vergleich der Versionsbezeichnungen wäre bei vielen Mods unzuverlässig.
+MechBay verwendet eine übergebene `file_id` als Auswahlhilfe. Prüfe Hauptdatei oder Variante, Version und lokalen Ordner. Bestätige die bereits installierte Version nur, wenn du sie kennst. Andernfalls wird die gewählte Datei vorgemerkt. Ein bloßer Vergleich der Versionsbezeichnungen wäre bei vielen Mods unzuverlässig.
 
 Über der Dateiliste zeigt MechBay deinen letzten Nexus-Download für die **gesamte Mod** an. Beim Öffnen der Auswahl fragt MechBay dazu das Feld `viewerDownloaded` der [Nexus-GraphQL-API](https://graphql.nexusmods.com/#definition-Mod) ab. Der Zeitpunkt bleibt im Dialog. Bei fehlender Auskunft erscheint **Kein Datum verfügbar**. Dateien mit einem späteren Upload tragen den Hinweis **Danach hochgeladen**. Der Vergleich lässt offen, ob eine Datei aus einer anderen Quelle installiert wurde.
 
@@ -43,7 +42,7 @@ Die Updateprüfung vergleicht die Reihenfolge der Dateiversionen innerhalb derse
 
 1. Schließe Spiel und Load Order Configurator. Erlaube Änderungen nur, wenn du tatsächlich installieren willst.
 2. Öffne **Downloads** und wähle die Datei. Über **Auf Nexus öffnen** gelangst du zur Downloadseite.
-3. Lade das Archiv im Browser herunter und wähle es in MechBay aus. Alternativ kann MechBay in den Einstellungen auf Wunsch `nxm://` für das Windows-Benutzerkonto registrieren, falls das Protokoll frei ist. Diese Zuordnung gilt für alle Spiele. MechBay verarbeitet nur zum offenen Dialog passende MW5-Links. Lass den Dialog während **Mod manager download** offen. Eine bestehende Belegung durch Vortex oder andere Programme bleibt bestehen.
+3. Lade das Archiv im Browser herunter und wähle es in MechBay aus. Alternativ kann MechBay in den Einstellungen auf Wunsch `nxm://` für das Windows-Benutzerkonto registrieren, falls das Protokoll frei ist. Diese Zuordnung gilt für alle Spiele und bleibt auch nach dem Schließen aktiv. Über **nxm:// von MechBay lösen** kannst du sie wieder entfernen. MechBay verarbeitet nur zum offenen Dialog passende MW5-Links. Lass den Dialog während **Mod manager download** offen. Eine bestehende Belegung durch Vortex oder andere Programme bleibt bestehen.
 4. Kontrolliere Archiv, Dateiversion und Ziel vor der Bestätigung. Neue Mods werden deaktiviert installiert. Eine bestehende Installation behält ihre Priorität, Aktivierung und ihr Verzeichnis `Config`.
 
 Beim manuellen Import musst du die Identität des Archivs selbst bestätigen. Die Größenprüfung und die lokal berechnete SHA-256-Prüfsumme allein belegen die Herkunft nicht. Installiere nur vertrauenswürdige Mods. Ausführbare Zusatzprogramme, mehrere Modordner in einer Datei und komplexe Installationen mit Plugins unterstützt der erste Installer nicht. Unterstützt werden ZIP, 7z und RAR mit einem einzelnen Modordner, `mod.json` und mindestens einer PAK-Datei. Ein anderer Zielordner als der zugeordnete wird nicht überschrieben.

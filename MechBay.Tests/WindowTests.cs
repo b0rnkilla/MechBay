@@ -10,7 +10,7 @@ namespace MechBay.Tests;
 public sealed class WindowTests
 {
     [Fact]
-    public void RendersDemoInBothLanguages()
+    public void RendersModListInBothLanguages()
     {
         Exception? error = null;
         var thread = new Thread(() =>
@@ -21,17 +21,24 @@ public sealed class WindowTests
                 var app = new App();
                 app.InitializeComponent();
                 var vm = new MainViewModel(temp.FullName);
-                vm.Open(new Settings(Demo: true), false);
+                vm.Open(TestGame.CreateSettings(temp.FullName), false);
                 var window = new MainWindow(vm);
                 var visual = (FrameworkElement)window.Content;
                 foreach (string language in new[] { "de", "en" })
                 {
-                    vm.SwitchLanguage(language);
+                    var button = language == "de" ? window.GermanButton : window.BritishButton;
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal(language, vm.Config.Language);
+                    Assert.Equal(language == "de" ? Visibility.Visible : Visibility.Collapsed, window.GermanMarker.Visibility);
+                    Assert.Equal(language == "en" ? Visibility.Visible : Visibility.Collapsed, window.BritishMarker.Visibility);
                     int w = language == "de" ? 1140 : 920;
                     int h = language == "de" ? 770 : 620;
                     visual.Measure(new(w, h));
                     visual.Arrange(new Rect(0, 0, w, h));
                     visual.UpdateLayout();
+                    Assert.Contains("MECHWARRIOR 5: MERCENARIES", Labels(visual));
+                    Assert.DoesNotContain(vm.Text["KeySaved"], Labels(visual));
+                    Assert.DoesNotContain(vm.Text["ReadOnly"], Labels(visual));
                     Assert.Equal(14, window.ModList.Items.Count);
                     Assert.Equal("Update", vm.Selected?.Data.State);
                     Render(visual, language, w, h);
@@ -107,9 +114,10 @@ public sealed class WindowTests
         preview.UpdateLayout();
         Render(preview, "key-" + language, 644, promptHeight);
 
-        var choices = Demo.Catalog.Skip(1).SelectMany(group => group.Versions).ToList();
-        vm.Downloads.Record(choices[1], new DateTimeOffset(2026, 6, 27, 8, 10, 0, TimeSpan.Zero));
-        var list = new FileList(text, vm.Downloads, Demo.LastDownload(178));
+        var choices = TestGame.Catalog.Skip(1).SelectMany(group => group.Versions).ToList();
+        var lastDownload = new DateTimeOffset(2026, 6, 27, 8, 10, 0, TimeSpan.Zero);
+        vm.Downloads.Record(choices[1], lastDownload);
+        var list = new FileList(text, vm.Downloads, lastDownload);
         list.ShowFiles(choices, choices[1]);
         Assert.Same(choices[1], list.Selected);
         var panel = new StackPanel { Margin = new(23) };
@@ -137,7 +145,7 @@ public sealed class WindowTests
         Render(frame, "dialogs-" + language, 816, height);
         var labels = Labels(list).ToList();
         Assert.Contains(text["ModDownload"], labels);
-        Assert.Equal(text.FileDate(Demo.LastDownload(178)), list.LastDownload.Text);
+        Assert.Equal(text.FileDate(lastDownload), list.LastDownload.Text);
         Assert.Single(labels, label => label == text["UploadedLater"]);
         Assert.Contains(text["Uploaded"], labels);
         Assert.Contains(text["Downloaded"], labels);

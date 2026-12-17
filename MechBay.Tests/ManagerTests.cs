@@ -52,7 +52,7 @@ public sealed class ManagerTests : IDisposable
     [Fact]
     public void ExecutableAndPastedPathKeepTheSameGameDirectory()
     {
-        string game = Demo.Prepare(Path.Combine(_root, "Game With Spaces"));
+        string game = TestGame.Prepare(Path.Combine(_root, "Game With Spaces"));
         string executable = Path.Combine(game, "MechWarrior.exe");
         Assert.False(Game.Exists(Game.RootFromInput(executable)));
         File.WriteAllText(executable, "");
@@ -70,7 +70,7 @@ public sealed class ManagerTests : IDisposable
     [Fact]
     public void NoWritesWhenOpeningGame()
     {
-        string game = Demo.Prepare(_root);
+        string game = TestGame.Prepare(_root);
         File.WriteAllText(Path.Combine(game, "MechWarrior.exe"), "");
         string mods = Game.DirectoryFor(game);
         Directory.CreateDirectory(Path.Combine(mods, "UEVR"));
@@ -91,12 +91,33 @@ public sealed class ManagerTests : IDisposable
         .Select(p => $"{p}|{File.GetLastWriteTimeUtc(p).Ticks}|{File.ReadAllText(p)}").Order().ToArray();
 
     [Fact]
+    public async Task ReadOnlySessionAllowsLinkingAndCheckingWithoutChangingGameFiles()
+    {
+        string game = TestGame.Prepare(_root);
+        File.WriteAllText(Path.Combine(game, Game.EXECUTABLE), "");
+        var before = Tree(game);
+        var settings = new Settings(GameDirectory: game);
+        new MainViewModel(_root).Open(settings, true);
+        using var client = new HttpClient(new FakeApi());
+        var vm = new MainViewModel(_root, new Nexus(client, "test"));
+        vm.Open(Storage.Read(Path.Combine(_root, "settings.json"), new Settings()), false);
+        Assert.False(vm.CanWrite);
+        var original = new Release(178, "11", "21", 14697, "A", "alpha", "optional", 1, 4);
+        vm.Bind(original, new History("11", DateTimeOffset.UtcNow, [original]), vm.Find("Better_AO")!.Local, true);
+        Assert.Equal("Current", vm.Find("Better_AO")!.State);
+        await vm.CheckAsync(default);
+        Assert.Equal("Update", vm.Find("Better_AO")!.State);
+        Assert.Equal(before, Tree(game));
+        Assert.False(Directory.Exists(Path.Combine(game, "MW5Mercs", ".MechBay")));
+    }
+
+    [Fact]
     public void SupportsMultipleFilesOnOnePage()
     {
         var vm = new MainViewModel(_root);
-        vm.Open(new Settings(Demo: true), false);
-        var light = Demo.Catalog[2];
-        var ao = Demo.Catalog[3];
+        vm.Open(TestGame.CreateSettings(_root), false);
+        var light = TestGame.Catalog[2];
+        var ao = TestGame.Catalog[3];
         vm.Bind(light.Latest!, light, vm.Find("Cockpit_light")!.Local, true);
         vm.Bind(ao.Latest!, ao, vm.Find("Better_AO")!.Local, false);
         Assert.Equal("Current", vm.Find("Cockpit_light")!.State);
@@ -112,7 +133,7 @@ public sealed class ManagerTests : IDisposable
     public async Task InstallPreservesConfigOrderAndMetadata()
     {
         var vm = new MainViewModel(_root);
-        vm.Open(new Settings(Demo: true), false);
+        vm.Open(TestGame.CreateSettings(_root), true);
         var entry = vm.Find("YetAnotherMechlab")!;
         var mod = Path.Combine(vm.Mods, entry.Folder);
         string config = Path.Combine(mod, "Config", "Settings.cfg");
@@ -120,8 +141,8 @@ public sealed class ManagerTests : IDisposable
         File.WriteAllText(config, "setting = 47");
         File.WriteAllText(Path.Combine(mod, "Paks", "stale.pak"), "old");
         var file = entry.Download!;
-        using var stage = new Installer(vm.Mods);
-        await stage.PrepareAsync(Demo.Package(_root, file), file, null, default);
+        using var stage = new Installer(vm.Mods, _ => false);
+        await stage.PrepareAsync(TestGame.Package(_root, file), file, null, default);
         string backup = vm.Install(stage, entry, file);
         Assert.True(File.Exists(Path.Combine(backup, "Original", "Paks", "stale.pak")));
         Assert.False(File.Exists(Path.Combine(mod, "Paks", "stale.pak")));
@@ -136,13 +157,28 @@ public sealed class ManagerTests : IDisposable
     [Fact]
     public async Task CommitFailureRestoresOriginalInstallation()
     {
-        string mods = Game.DirectoryFor(Demo.Prepare(_root));
+        string mods = Game.DirectoryFor(TestGame.Prepare(_root));
         string[] before = Tree(mods);
-        var release = Demo.Catalog[0].Latest!;
-        using var stage = new Installer(mods);
-        await stage.PrepareAsync(Demo.Package(_root, release), release, null, default);
+        var release = TestGame.Catalog[0].Latest!;
+        using var stage = new Installer(mods, _ => false);
+        await stage.PrepareAsync(TestGame.Package(_root, release), release, null, default);
         var original = Game.Scan(mods).Mods.Single(m => m.Folder == stage.Folder);
-        Assert.Throws<IOException>(() => stage.Commit(original, () => throw new IOException("test")));
+        var error = Assert.Throws<IOException>(() => stage.Commit(original, () => throw new IOException("test")));
+        Assert.Equal("test", error.Message);
+        Assert.Equal(before, Tree(mods));
+    }
+
+    [Theory]
+    [InlineData("MechWarrior")]
+    [InlineData("MechWarrior-Win64-Shipping")]
+    [InlineData("MW5-LoadOrderConfigurator")]
+    public void RunningProgramsBlockBothInstallationAndLoadOrderChanges(string process)
+    {
+        string mods = Game.DirectoryFor(TestGame.Prepare(_root));
+        var before = Tree(mods);
+        using var installer = new Installer(mods, name => name == process);
+        Assert.Equal(process, Assert.Throws<IOException>(() => installer.Apply([])).Message);
+        Assert.Equal(process, Assert.Throws<IOException>(() => installer.Commit(null, () => { })).Message);
         Assert.Equal(before, Tree(mods));
     }
 
@@ -157,7 +193,7 @@ public sealed class ManagerTests : IDisposable
     [InlineData("CoolMod/. /trick")]
     public async Task RejectsUnsafeOrAmbiguousArchives(string extra)
     {
-        string mods = Game.DirectoryFor(Demo.Prepare(_root));
+        string mods = Game.DirectoryFor(TestGame.Prepare(_root));
         string path = Path.Combine(_root, "mod.zip");
         using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
             foreach (string key in new[] { "CoolMod/mod.json", "CoolMod/Paks/Content.pak", extra })
@@ -174,8 +210,8 @@ public sealed class ManagerTests : IDisposable
     [Fact]
     public async Task RejectsDigestMismatchAndCancelledInstall()
     {
-        string mods = Game.DirectoryFor(Demo.Prepare(_root));
-        string path = Demo.Package(_root, Demo.Catalog[0].Latest!);
+        string mods = Game.DirectoryFor(TestGame.Prepare(_root));
+        string path = TestGame.Package(_root, TestGame.Catalog[0].Latest!);
         using var stage = new Installer(mods);
         await Assert.ThrowsAsync<InvalidDataException>(() => stage.PrepareAsync(path, null, "ABCD", default));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stage.PrepareAsync(path, null, null, new(true)));
@@ -185,7 +221,7 @@ public sealed class ManagerTests : IDisposable
     public void ProfileDoesNotClaimUnknownFilesMatch()
     {
         var vm = new MainViewModel(_root);
-        vm.Open(new Settings(Demo: true), false);
+        vm.Open(TestGame.CreateSettings(_root), false);
         var file = Path.Combine(_root, "Coop.mw5profile");
         Storage.Write(file, Profiles.Create("Coop", vm.GameVersion, vm.Rows.Select(r => r.Data)));
         Assert.DoesNotContain(_root, File.ReadAllText(file));
@@ -196,7 +232,7 @@ public sealed class ManagerTests : IDisposable
         Assert.Equal("Verify", Profiles.Compare(item with { File = null }, vm.Find(item.Folder)));
         Assert.Equal("Match", Profiles.Compare(item, vm.Find(item.Folder)));
         Assert.Equal("Order", Profiles.Compare(item with { Order = 15 }, vm.Find(item.Folder)));
-        Assert.Equal("Different", Profiles.Compare(item with { File = Demo.Catalog[0].Latest }, vm.Find(item.Folder)));
+        Assert.Equal("Different", Profiles.Compare(item with { File = TestGame.Catalog[0].Latest }, vm.Find(item.Folder)));
         Storage.Write(file, profile with { Mods = [item with { Folder = @"..\Bad" }] });
         Assert.Throws<InvalidDataException>(() => Profiles.Load(file));
     }
@@ -204,9 +240,9 @@ public sealed class ManagerTests : IDisposable
     [Fact]
     public void ApplyPersistsBothPriorityValues()
     {
-        var mods = Game.DirectoryFor(Demo.Prepare(_root));
+        var mods = Game.DirectoryFor(TestGame.Prepare(_root));
         var local = Game.Scan(mods).Mods.First(m => m.Folder == "Better_AO");
-        using var installer = new Installer(mods);
+        using var installer = new Installer(mods, _ => false);
         installer.Apply([local with { Enabled = false, Order = 48 }]);
         var read = Game.Scan(mods).Mods.Single(m => m.Folder == local.Folder);
         Assert.False(read.Enabled);
@@ -259,11 +295,11 @@ public sealed class ManagerTests : IDisposable
     [Fact]
     public void KeepsOnlyTheLastDownloadPerVersionOutsideProfiles()
     {
-        var first = Demo.Catalog[0].Versions[1];
-        var second = Demo.Catalog[0].Latest! with { Version = first.Version };
+        var first = TestGame.Catalog[0].Versions[1];
+        var second = TestGame.Catalog[0].Latest! with { Version = first.Version };
         var time = new DateTimeOffset(2026, 12, 9, 9, 15, 0, TimeSpan.Zero);
         var vm = new MainViewModel(_root);
-        vm.Open(new Settings(Demo: true), false);
+        vm.Open(TestGame.CreateSettings(_root), false);
         Assert.Null(vm.Downloads.Last(first));
         vm.Downloads.Record(first, time);
         vm.Downloads.Record(first, time.AddHours(1));
@@ -272,7 +308,7 @@ public sealed class ManagerTests : IDisposable
         vm.Open(vm.Config, false);
         Assert.Equal(time.AddHours(1), vm.Downloads.Last(first));
         Assert.Equal(time.AddDays(1), vm.Downloads.Last(second));
-        Assert.Null(vm.Downloads.Last(Demo.Catalog[1].Latest!));
+        Assert.Null(vm.Downloads.Last(TestGame.Catalog[1].Latest!));
         Assert.Null(new DownloadHistory(_root).Last(first));
         var profile = Profiles.Create("Coop", vm.GameVersion, vm.Rows.Select(row => row.Data));
         Assert.DoesNotContain("2026-12-09", JsonSerializer.Serialize(profile, Storage.Options));
@@ -281,11 +317,12 @@ public sealed class ManagerTests : IDisposable
     [Fact]
     public async Task MappingAndRejectedDownloadsLeaveHistoryEmpty()
     {
-        string game = Demo.Prepare(_root);
+        string game = TestGame.Prepare(_root);
         File.WriteAllText(Path.Combine(game, "MechWarrior.exe"), "");
-        var vm = new MainViewModel(_root);
+        using var client = new HttpClient(new FakeApi());
+        var vm = new MainViewModel(_root, new Nexus(client, "test"));
         vm.Open(new Settings(GameDirectory: game), true);
-        var group = Demo.Catalog[0];
+        var group = TestGame.Catalog[0];
         var file = group.Latest!;
         vm.Bind(file, group, vm.Find("YetAnotherMechlab")!.Local, true);
         Assert.Null(vm.Downloads.Last(file));
@@ -304,7 +341,7 @@ public sealed class ManagerTests : IDisposable
         File.WriteAllText(path, "{");
         var history = new DownloadHistory(_root);
         Assert.False(history.Available);
-        var file = Demo.Catalog[0].Latest!;
+        var file = TestGame.Catalog[0].Latest!;
         history.Record(file, DateTimeOffset.UtcNow);
         Assert.Null(history.Last(file));
         Assert.Equal("{", File.ReadAllText(path));
@@ -339,7 +376,7 @@ public sealed class ManagerTests : IDisposable
         string url = $"nxm://mechwarrior5mercenaries/mods/178/files/123?key=sample&expires={DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeSeconds()}";
         using var client = new HttpClient(new FakeApi());
         var api = new Nexus(client, "test");
-        await Assert.ThrowsAsync<InvalidDataException>(() => api.DownloadAsync(Nxm.Parse(url)!, Demo.Catalog[0].Latest!,
+        await Assert.ThrowsAsync<InvalidDataException>(() => api.DownloadAsync(Nxm.Parse(url)!, TestGame.Catalog[0].Latest!,
             Path.Combine(_root, "wrong"), new Progress<long>(), default));
         Assert.Empty(Directory.GetFiles(_root));
     }
@@ -348,8 +385,8 @@ public sealed class ManagerTests : IDisposable
     public async Task InstallsWrappedArchiveAsDisabledNewMod()
     {
         var vm = new MainViewModel(_root);
-        vm.Open(new Settings(Demo: true), false);
-        var history = Demo.Catalog[2];
+        vm.Open(TestGame.CreateSettings(_root), true);
+        var history = TestGame.Catalog[2];
         var release = history.Latest!;
         vm.Bind(release, history, null, false);
         string file = Path.Combine(_root, "new.zip");
@@ -359,7 +396,7 @@ public sealed class ManagerTests : IDisposable
                 using var writer = new StreamWriter(zip.CreateEntry(key).Open());
                 writer.Write("""{"displayName":"Example","defaultLoadOrder":7}""");
             }
-        using var installer = new Installer(vm.Mods);
+        using var installer = new Installer(vm.Mods, _ => false);
         await installer.PrepareAsync(file, release, null, default);
         vm.Install(installer, vm.Find("Nexus-178-1782")!, release);
         Assert.Null(vm.Downloads.Last(release));
@@ -372,9 +409,11 @@ public sealed class ManagerTests : IDisposable
     [Fact]
     public async Task ProfilePlansExactOldFileAndVerifiesChecksum()
     {
-        var vm = new MainViewModel(_root);
-        vm.Open(new Settings(Demo: true), false);
-        var item = new ProfileItem("YetAnotherMechlab", "YAML", 35, Demo.Catalog[0].Latest, new string('A', 64), false);
+        using var client = new HttpClient(new FakeApi());
+        var vm = new MainViewModel(_root, new Nexus(client, "test"));
+        vm.Open(TestGame.CreateSettings(_root), false);
+        var file = new Release(178, "11", "21", 14697, "A", "alpha", "old_version", 1, 4);
+        var item = new ProfileItem("Better_AO", "A", 27, file, new string('A', 64), false);
         Assert.Equal(0, await vm.PlanAsync(new(1, "Test", "1.16.405", [item]), default));
         var entry = vm.Find(item.Folder)!;
         Assert.Equal(item.Digest, entry.Source!.ExpectedDigest);
@@ -389,7 +428,7 @@ public sealed class ManagerTests : IDisposable
     {
         if (Environment.GetEnvironmentVariable("MECHBAY_ARCHIVE_SAMPLES") is not { } directory)
             return;
-        var mods = Game.DirectoryFor(Demo.Prepare(_root));
+        var mods = Game.DirectoryFor(TestGame.Prepare(_root));
         foreach (var ext in new[] { "rar", "7z" })
         {
             using var stage = new Installer(mods);

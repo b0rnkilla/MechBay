@@ -3,7 +3,6 @@
     <DockPanel Background="{StaticResource Paper}">
         <Border DockPanel.Dock="Bottom" Background="#191E25" Padding="16,9" BorderBrush="{StaticResource Edge}" BorderThickness="0,1,0,0">
             <DockPanel>
-                <TextBlock Text="{Binding Mode}" Foreground="{StaticResource Amber}" FontSize="12" Margin="0,0,20,0"/>
                 <Button DockPanel.Dock="Right" Content="{Binding Text[Cancel]}" Click="Cancel" Visibility="{Binding Busy,Converter={StaticResource Visible}}" Padding="10,3"/>
                 <TextBlock Text="{Binding GameVersion}" Style="{StaticResource Muted}" DockPanel.Dock="Right" Margin="15,0"/>
                 <TextBlock Text="{Binding Message}" ToolTip="{Binding Message}" Style="{StaticResource Muted}"/>
@@ -27,8 +26,48 @@
                         <Button Style="{StaticResource Nav}" Content="{Binding Text[Profiles]}" Click="OpenProfiles"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <TextBlock Style="{StaticResource Muted}" Text="{Binding Account}" Margin="0,0,12,0"/>
-                        <Button x:Name="LanguageButton" Content="DE / EN" Click="ToggleLanguage" Padding="10,4"/>
+                        <StackPanel.Resources>
+                            <Style x:Key="Language" TargetType="Button" BasedOn="{StaticResource Nav}">
+                                <Setter Property="Padding" Value="7,2"/>
+                            </Style>
+                            <!-- Vektorflaggen bleiben unabhängig von der Emoji-Schrift sichtbar. -->
+                            <PathGeometry x:Key="FlagShape" Figures="M0,4 C20,-3 40,11 60,4 V36 C40,43 20,29 0,36 Z"/>
+                            <LinearGradientBrush x:Key="Fabric" EndPoint="1,0">
+                                <GradientStop Color="#36000000" Offset="0"/>
+                                <GradientStop Color="#22FFFFFF" Offset=".28"/>
+                                <GradientStop Color="#36000000" Offset=".7"/>
+                                <GradientStop Color="#12FFFFFF" Offset="1"/>
+                            </LinearGradientBrush>
+                        </StackPanel.Resources>
+                        <Button x:Name="GermanButton" Click="SelectLanguage" Tag="de" Style="{StaticResource Language}"
+                                ToolTip="Deutsch" AutomationProperties.Name="Deutsch">
+                            <Grid Height="30">
+                                <Viewbox x:Name="GermanFlag" Width="30" Height="20">
+                                    <Canvas Width="60" Height="40" Background="#111111" Clip="{StaticResource FlagShape}">
+                                        <Path Fill="#E31C26" Data="M0,14.67 C20,7.67 40,21.67 60,14.67 V40 H0 Z"/>
+                                        <Path Fill="#FFCE00" Data="M0,25.33 C20,18.33 40,32.33 60,25.33 V40 H0 Z"/>
+                                        <Rectangle Width="60" Height="40" Fill="{StaticResource Fabric}"/>
+                                    </Canvas>
+                                </Viewbox>
+                                <Border x:Name="GermanMarker" Height="2" VerticalAlignment="Bottom" Background="{StaticResource Amber}"/>
+                            </Grid>
+                        </Button>
+                        <Border Width="1" Height="19" Background="{StaticResource Soft}" Opacity=".65" Margin="1,0"/>
+                        <Button x:Name="BritishButton" Click="SelectLanguage" Tag="en" Style="{StaticResource Language}"
+                                ToolTip="English" AutomationProperties.Name="English">
+                            <Grid Height="30">
+                                <Viewbox x:Name="BritishFlag" Width="30" Height="20">
+                                    <Canvas Width="60" Height="40" Background="#12326B" Clip="{StaticResource FlagShape}">
+                                        <Path Stroke="White" StrokeThickness="7" Data="M-5,1.33 L65,38.67 M-5,38.67 L65,1.33"/>
+                                        <Path Stroke="#CF142B" StrokeThickness="2.5" Data="M-4,3.5 L30,22 M30,18 L64,36.5 M-4,36 L30,18 M30,22 L64,4"/>
+                                        <Path Stroke="White" StrokeThickness="11" Data="M0,20 C20,13 40,27 60,20 M30,0 V40"/>
+                                        <Path Stroke="#CF142B" StrokeThickness="6.5" Data="M0,20 C20,13 40,27 60,20 M30,0 V40"/>
+                                        <Rectangle Width="60" Height="40" Fill="{StaticResource Fabric}"/>
+                                    </Canvas>
+                                </Viewbox>
+                                <Border x:Name="BritishMarker" Height="2" VerticalAlignment="Bottom" Background="{StaticResource Amber}"/>
+                            </Grid>
+                        </Button>
                         <Button Click="Preferences" Style="{StaticResource Nav}" ToolTip="{Binding Text[Settings]}" AutomationProperties.Name="{Binding Text[Settings]}" FontFamily="Segoe MDL2 Assets" FontSize="17" Content="&#xE713;" Margin="7,0,0,0"/>
                     </StackPanel>
                 </DockPanel>
@@ -59,7 +98,7 @@
                     <Rectangle.Fill><LinearGradientBrush EndPoint="1,0"><GradientStop Color="#1C2129"/><GradientStop Color="#001C2129" Offset=".48"/></LinearGradientBrush></Rectangle.Fill>
                 </Rectangle>
                 <StackPanel Margin="24,0" VerticalAlignment="Center">
-                    <TextBlock FontSize="11" Foreground="{StaticResource Amber}" FontWeight="Bold" Text="MECHWARRIOR  5    /    MERCENARIES"/>
+                    <TextBlock FontSize="11" Foreground="{StaticResource Amber}" FontWeight="Bold" Text="MECHWARRIOR 5: MERCENARIES"/>
                     <TextBlock FontSize="29" FontWeight="SemiBold" Margin="0,4" Text="{Binding Title}"/>
                     <TextBlock Text="{Binding Summary}" Foreground="#C5D0DC"/>
                 </StackPanel>

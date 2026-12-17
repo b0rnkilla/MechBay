@@ -1,7 +1,7 @@
 namespace MechBay;
 
 /// <summary> Lokale Einstellungen ohne Anmeldedaten. </summary>
-internal sealed record Settings(string Language = "de", string GameDirectory = "", bool CheckOnStartup = true, bool Demo = false);
+internal sealed record Settings(string Language = "de", string GameDirectory = "", bool CheckOnStartup = true);
 
 /// <summary> Identität einer Datei innerhalb einer Nexus-Modseite. FileId ist die spielbezogene Download-ID. </summary>
 internal sealed record Release(int ModId, string GroupId, string VersionId, int FileId, string Name, string Version,

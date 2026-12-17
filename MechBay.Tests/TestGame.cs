@@ -1,10 +1,10 @@
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 
-namespace MechBay;
+namespace MechBay.Tests;
 
 /// <summary> Rein synthetische Dateien, getrennt von Steam und den Nutzerdaten des Spiels. </summary>
-internal static class Demo
+internal static class TestGame
 {
     /// <summary> Beispieldateien mit künstlichen IDs, ohne Netzverkehr. </summary>
     public static readonly History[] Catalog =
@@ -17,10 +17,18 @@ internal static class Demo
         new("1783", DateTimeOffset.UtcNow, [new(178,"1783","90005",90005,"Better AO","1.1","optional",1, UploadedAt: new(2022,6,12,10,39,0,TimeSpan.Zero))])
     ];
 
-    /// <summary> Beispielzeitpunkte für die Dateiauswahl ohne Zugriff auf ein Nexus-Konto. </summary>
-    public static DateTimeOffset LastDownload(int mod) => mod == 178
-        ? new(2026, 6, 27, 8, 10, 0, TimeSpan.Zero)
-        : new(2026, 8, 25, 16, 20, 0, TimeSpan.Zero);
+    /// <summary> Hinterlegt eine verknüpfte Mod und den letzten Abfragestand nur im temporären Testordner. </summary>
+    public static Settings CreateSettings(string home)
+    {
+        string game = Prepare(home);
+        File.WriteAllText(Path.Combine(game, Game.EXECUTABLE), "");
+        var settings = new Settings(GameDirectory: game);
+        string area = Storage.Area(settings, home);
+        var file = Catalog[0].Versions[1];
+        Storage.Write(Path.Combine(area, "mods.json"), new Link[] { new("YetAnotherMechlab", 459, file.GroupId, file.Name, file) });
+        Storage.Write(Path.Combine(area, "nexus-cache.json"), Catalog);
+        return settings;
+    }
 
     /// <summary> Erstellt einmalig eine kleine, beschreibbare Testinstallation ohne Spieldaten. </summary>
     public static string Prepare(string area)
@@ -45,23 +53,21 @@ internal static class Demo
         foreach (var row in rows)
         {
             bool workshop = ulong.TryParse(row.Folder, out _);
-            string prefix = workshop ? "Demo/Workshop/content/784080/" : "../../../MW5Mercs/Mods/";
+            string prefix = workshop ? "Test/Workshop/content/784080/" : "../../../MW5Mercs/Mods/";
             status[row.Folder] = new JsonObject
             {
                 ["bEnabled"] = row.Active, ["defaultLoadOrder"] = row.Order,
-                ["cachedPakPaths"] = new JsonArray($"{prefix}{row.Folder}/Paks/Demo.pak")
+                ["cachedPakPaths"] = new JsonArray($"{prefix}{row.Folder}/Paks/Test.pak")
             };
             if (workshop)
                 continue;
 
             string mod = Path.Combine(path, row.Folder);
             Directory.CreateDirectory(Path.Combine(mod, "Paks"));
-            Storage.Write(Path.Combine(mod, "mod.json"), new { displayName = row.Name, version = row.Version, author = "Demo", defaultLoadOrder = row.Order });
-            File.WriteAllText(Path.Combine(mod, "Paks", "Demo.pak"), "MechBay Demo " + row.Version);
+            Storage.Write(Path.Combine(mod, "mod.json"), new { displayName = row.Name, version = row.Version, author = "Test", defaultLoadOrder = row.Order });
+            File.WriteAllText(Path.Combine(mod, "Paks", "Test.pak"), "MechBay Test " + row.Version);
         }
 
-        var y = Catalog[0].Versions[1];
-        Storage.Write(Path.Combine(area, "mods.json"), new Link[] { new("YetAnotherMechlab", 459, y.GroupId, y.Name, y) });
         Storage.Write(list, new { gameVersion = "1.16.405", modStatus = status });
         return root;
     }
@@ -69,7 +75,7 @@ internal static class Demo
     /// <summary> Erzeugt ein winziges Beispielarchiv für den echten Installationspfad. </summary>
     public static string Package(string area, Release version)
     {
-        string path = Path.Combine(area, $"Demo-{Guid.NewGuid():N}.zip");
+        string path = Path.Combine(area, $"Test-{Guid.NewGuid():N}.zip");
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
         string folder = version.GroupId switch
         {
@@ -77,9 +83,9 @@ internal static class Demo
             _ => throw new InvalidDataException()
         };
         using (var stream = zip.CreateEntry(folder + "/mod.json").Open())
-            System.Text.Json.JsonSerializer.Serialize(stream, new { displayName = version.Name, version = version.Version, author = "Demo", defaultLoadOrder = 5 });
-        using (var stream = new StreamWriter(zip.CreateEntry(folder + "/Paks/Demo.pak").Open()))
-            stream.Write("MechBay Demo " + version.Version);
+            System.Text.Json.JsonSerializer.Serialize(stream, new { displayName = version.Name, version = version.Version, author = "Test", defaultLoadOrder = 5 });
+        using (var stream = new StreamWriter(zip.CreateEntry(folder + "/Paks/Test.pak").Open()))
+            stream.Write("MechBay Test " + version.Version);
         return path;
     }
 }

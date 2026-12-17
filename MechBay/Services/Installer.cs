@@ -13,10 +13,15 @@ internal sealed class Installer : IDisposable
     private readonly string _mods;
     private readonly string _work;
     private readonly string _area;
+    private readonly Func<string, bool> _isRunning;
 
     /// <summary> Temporärer Ordner auf dem Ziellaufwerk für den atomaren Verzeichniswechsel. </summary>
-    public Installer(string mods)
+    public Installer(string mods) : this(mods, IsRunning) { }
+
+    /// <summary> Tests mit künstlichen Installationen verwenden eine eigene Prozessabfrage. </summary>
+    internal Installer(string mods, Func<string, bool> isRunning)
     {
+        _isRunning = isRunning;
         _mods = Path.GetFullPath(mods);
         Game.CheckPath(_mods);
         string parent = Directory.GetParent(_mods)!.FullName;
@@ -107,17 +112,20 @@ internal sealed class Installer : IDisposable
         Name = Storage.Object(manifests[0])["displayName"]?.ToString() ?? throw new InvalidDataException("displayName");
     }
 
+    private static bool IsRunning(string name)
+    {
+        var processes = Process.GetProcessesByName(name);
+        foreach (var item in processes)
+            item.Dispose();
+        return processes.Length > 0;
+    }
+
     /// <summary> Prüft bei jedem Schreibvorgang nochmals, ob MW5 oder der Load Order Configurator läuft. </summary>
-    private static void EnsureClosed()
+    private void EnsureClosed()
     {
         foreach (string process in new[] { "MechWarrior", "MechWarrior-Win64-Shipping", "MW5-LoadOrderConfigurator" })
-        {
-            var processes = Process.GetProcessesByName(process);
-            foreach (var item in processes)
-                item.Dispose();
-            if (processes.Length > 0)
+            if (_isRunning(process))
                 throw new IOException(process);
-        }
     }
 
     private static void PreserveConfig(string old, string target)

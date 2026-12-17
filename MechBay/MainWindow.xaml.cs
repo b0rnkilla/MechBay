@@ -68,7 +68,7 @@ public partial class MainWindow : Window
             return;
 
         Action.Content = T[entry.Local?.Workshop == true ? "Workshop" : entry.Source == null ? "Mapping" :
-            entry.Download == null ? "Check" : _vm.Config.Demo ? "Try" : "Queue"];
+            entry.Download == null ? "Check" : "Queue"];
         Pin.Content = T[entry.Source?.Pinned == true ? "Unpin" : "Pin"];
         Pin.Visibility = ShowIf(entry.Source is { Installed: not null, Target: null });
         Unlink.Visibility = ShowIf(entry.Source != null);
@@ -79,7 +79,10 @@ public partial class MainWindow : Window
     private void RefreshLabels()
     {
         _ready = false;
-        LanguageButton.Content = _vm.Config.Language == "de" ? "DE  /  en" : "de  /  EN";
+        GermanFlag.Opacity = _vm.Config.Language == "de" ? 1 : 0.72;
+        BritishFlag.Opacity = _vm.Config.Language == "en" ? 1 : 0.72;
+        GermanMarker.Visibility = ShowIf(_vm.Config.Language == "de");
+        BritishMarker.Visibility = ShowIf(_vm.Config.Language == "en");
         Filter.ItemsSource = new[] { T["All"], T["Updates"], T["Workshop"], T["Unlinked"], T["Off"] };
         Filter.SelectedIndex = _vm.Filter;
         Search.Text = _vm.Search;
@@ -178,10 +181,14 @@ public partial class MainWindow : Window
 
         var key = sheet.Add(new ApiKeyField(lang, Storage.HasKey, url => Guard(() => Browse(url))), lang["Api"]);
         var automatic = sheet.Add(new CheckBox { Content = lang["Auto"], IsChecked = current.CheckOnStartup });
-        var write = sheet.Add(new CheckBox { Content = lang["Unlock"], IsChecked = !first && !current.Demo && _vm.CanWrite });
+        var write = sheet.Add(new CheckBox { Content = lang["Unlock"], IsChecked = !first && _vm.CanWrite });
         folder.TextChanged += (_, _) => write.IsChecked = false;
-        sheet.Note(lang["UnlockInfo"]);
-        if (!first && !current.Demo)
+        var accessHint = sheet.Note("");
+        void ShowAccess() => accessHint.Text = lang[write.IsChecked == true ? "UnlockInfo" : "ReadOnly"];
+        write.Checked += (_, _) => ShowAccess();
+        write.Unchecked += (_, _) => ShowAccess();
+        ShowAccess();
+        if (!first)
         {
             var protocol = sheet.Add(new Button { Content = lang[Nxm.Registered() ? "DisconnectNxm" : "ConnectNxm"], HorizontalAlignment = HorizontalAlignment.Left });
             protocol.Click += (_, _) => Guard(() =>
@@ -192,16 +199,14 @@ public partial class MainWindow : Window
                     MessageBox.Show(sheet, lang["NxmTaken"]);
                 protocol.Content = lang[Nxm.Registered() ? "DisconnectNxm" : "ConnectNxm"];
             });
+            sheet.Note(lang["NxmHelp"]);
         }
-        sheet.Note(lang["DemoHint"]);
-        bool demo = false;
-        sheet.Action(lang["Demo"], () => { demo = true; sheet.DialogResult = true; });
         var save = sheet.Action(lang["Save"], () => sheet.DialogResult = true, true);
         void Validate() => save.IsEnabled = Game.Exists(Game.RootFromInput(folder.Text));
         folder.TextChanged += (_, _) => Validate();
         Validate();
         bool accepted = sheet.ShowDialog() == true;
-        string? change = accepted && !demo ? key.Change : null;
+        string? change = accepted ? key.Change : null;
         key.Input.Clear();
         if (!accepted)
         {
@@ -211,19 +216,19 @@ public partial class MainWindow : Window
         }
 
         string path = Game.RootFromInput(folder.Text);
-        if (!demo && !Game.Exists(path))
+        if (!Game.Exists(path))
             throw new InvalidOperationException(lang["WrongPath"]);
         if (change != null)
             Storage.SetKey(change);
-        var config = new Settings(languages.SelectedIndex == 1 ? "en" : "de", path, automatic.IsChecked == true, demo);
-        _vm.Open(config, !demo && write.IsChecked == true);
+        var config = new Settings(languages.SelectedIndex == 1 ? "en" : "de", path, automatic.IsChecked == true);
+        _vm.Open(config, write.IsChecked == true);
         RefreshLabels();
         ScheduleCheck();
     }
 
     private void ScheduleCheck()
     {
-        if (_vm.Config.CheckOnStartup && !_vm.Config.Demo && _vm.Rows.Any(r => r.Data.Source != null))
+        if (_vm.Config.CheckOnStartup && _vm.Rows.Any(r => r.Data.Source != null))
             Dispatcher.InvokeAsync(() => RunAsync(_vm.CheckAsync), DispatcherPriority.Background);
     }
 
@@ -231,28 +236,16 @@ public partial class MainWindow : Window
     {
         var sheet = new Sheet(this, T["Add"], T["Cancel"]);
         int id = current?.Source?.ModId ?? Game.Suggestion(current?.Folder ?? "");
-        if (_vm.Config.Demo && id is not (178 or 459))
-            id = 178;
         var input = sheet.Add(new TextBox { Text = id == 0 ? "" : Nexus.Page(id) }, "Nexus URL");
-        if (_vm.Config.Demo)
-            sheet.Note(T["DemoOnly"]);
-        var error = sheet.Note("");
+        var error = sheet.Note(T["BadUrl"]);
+        error.Visibility = Visibility.Collapsed;
         int mod = 0, requested = 0;
-        var browser = sheet.Action(T["OpenInBrowser"], () => Guard(() => Browse(Nexus.FilesPage(mod))));
-
-        void ValidateUrl()
-        {
-            browser.IsEnabled = Nexus.TryParse(input.Text, out mod, out _);
-            error.Text = "";
-        }
-
-        input.TextChanged += (_, _) => ValidateUrl();
-        ValidateUrl();
+        input.TextChanged += (_, _) => error.Visibility = Visibility.Collapsed;
         sheet.Action(T["Lookup"], () =>
         {
             if (!Nexus.TryParse(input.Text, out mod, out requested))
             {
-                error.Text = T["BadUrl"];
+                error.Visibility = Visibility.Visible;
                 return;
             }
             sheet.DialogResult = true;
@@ -318,49 +311,43 @@ public partial class MainWindow : Window
         var release = entry.Download ?? throw new InvalidOperationException(T["NoDownload"]);
         string archive;
         Nxm? ticket = null;
-        if (_vm.Config.Demo)
+        var prompt = new Sheet(this, release.Name, T["Cancel"]);
+        prompt.Note(release.Label);
+        prompt.Note(T["QueueInfo"]);
+        if (!_vm.CanWrite)
+            prompt.Note(T["NoWrite"]);
+        prompt.Action(T["Browser"], () => Guard(() => Browse(release.Url)));
+        prompt.Action(T["Archive"], () => prompt.DialogResult = true, true).IsEnabled = _vm.CanWrite;
+        if (Nxm.Registered() && release.SupportsManager && _vm.CanWrite)
         {
-            archive = Demo.Package(_vm.Area, release);
+            var info = prompt.Note(T["NxmWait"]);
+            _accept = value =>
+            {
+                if (value.FileId != release.FileId || value.ModId != release.ModId)
+                {
+                    info.Text = T["NxmMismatch"];
+                    return;
+                }
+                ticket = value;
+                prompt.DialogResult = true;
+            };
+        }
+        try
+        {
+            if (prompt.ShowDialog() != true)
+                return;
+        }
+        finally { _accept = null; }
+        if (ticket == null)
+        {
+            var open = new OpenFileDialog { Filter = "Mod (*.zip, *.rar, *.7z)|*.zip;*.rar;*.7z" };
+            if (open.ShowDialog(this) != true)
+                return;
+            archive = open.FileName;
         }
         else
-        {
-            var prompt = new Sheet(this, release.Name, T["Cancel"]);
-            prompt.Note(release.Label);
-            prompt.Note(T["QueueInfo"]);
-            if (!_vm.CanWrite)
-                prompt.Note(T["NoWrite"]);
-            prompt.Action(T["Browser"], () => Guard(() => Browse(release.Url)));
-            prompt.Action(T["Archive"], () => prompt.DialogResult = true, true).IsEnabled = _vm.CanWrite;
-            if (Nxm.Registered() && release.SupportsManager && _vm.CanWrite)
-            {
-                var info = prompt.Note(T["NxmWait"]);
-                _accept = value =>
-                {
-                    if (value.FileId != release.FileId || value.ModId != release.ModId)
-                    {
-                        info.Text = T["NxmMismatch"];
-                        return;
-                    }
-                    ticket = value;
-                    prompt.DialogResult = true;
-                };
-            }
-            try
-            {
-                if (prompt.ShowDialog() != true)
-                    return;
-            }
-            finally { _accept = null; }
-            if (ticket == null)
-            {
-                var open = new OpenFileDialog { Filter = "Mod (*.zip, *.rar, *.7z)|*.zip;*.rar;*.7z" };
-                if (open.ShowDialog(this) != true)
-                    return;
-                archive = open.FileName;
-            }
-            else
-                archive = Path.Combine(_vm.Area, $"{Guid.NewGuid():N}.download");
-        }
+            archive = Path.Combine(_vm.Area, $"{Guid.NewGuid():N}.download");
+
         try
         {
             _vm.Message = T["Loading"] + "  " + release.Name;
@@ -394,7 +381,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            if (_vm.Config.Demo || ticket != null)
+            if (ticket != null)
                 File.Delete(archive);
         }
     }
@@ -487,9 +474,7 @@ public partial class MainWindow : Window
         try
         {
             settings = Storage.Read(Path.Combine(Storage.Home, "settings.json"), settings);
-            if (Environment.GetCommandLineArgs().Skip(1).Contains("--demo"))
-                settings = settings with { Demo = true };
-            if (!settings.Demo && !Game.Exists(settings.GameDirectory))
+            if (!Game.Exists(settings.GameDirectory))
             {
                 Configure(settings, true);
                 return;
@@ -507,9 +492,11 @@ public partial class MainWindow : Window
 
     private void Preferences(object sender, RoutedEventArgs e) => Guard(() => Configure(_vm.Config, false));
     private void Cancel(object sender, RoutedEventArgs e) => _pending?.Cancel();
-    private void ToggleLanguage(object sender, RoutedEventArgs e) => Guard(() =>
+    private void SelectLanguage(object sender, RoutedEventArgs e) => Guard(() =>
     {
-        _vm.SwitchLanguage(_vm.Config.Language == "de" ? "en" : "de");
+        if (sender is not Button { Tag: string language } || language == _vm.Config.Language)
+            return;
+        _vm.SwitchLanguage(language);
         RefreshLabels();
     });
 
@@ -542,12 +529,7 @@ public partial class MainWindow : Window
         if (_vm.Selected?.Data is not { } entry)
             return;
         if (entry.Local?.Workshop == true && ulong.TryParse(entry.Folder, out ulong id))
-        {
-            if (_vm.Config.Demo)
-                _vm.Message = T["DemoHint"];
-            else
-                Browse("https://steamcommunity.com/sharedfiles/filedetails/?id=" + id);
-        }
+            Browse("https://steamcommunity.com/sharedfiles/filedetails/?id=" + id);
         else if (entry.Source == null)
             await AddAsync(entry, ct);
         else if (entry.Download != null)
@@ -562,14 +544,14 @@ public partial class MainWindow : Window
         {
             var items = _vm.Queue.ToList();
             var sheet = new Sheet(this, T["Queue"], T["Close"], 730);
-            sheet.Note(items.Count == 0 ? T["EmptyQueue"] : T[_vm.Config.Demo ? "DemoHint" : "QueueInfo"]);
+            sheet.Note(items.Count == 0 ? T["EmptyQueue"] : T["QueueInfo"]);
             if (items.Count == 0)
             {
                 sheet.ShowDialog();
                 return;
             }
             var list = sheet.Add(new ListBox { ItemsSource = items.Select(r => r.Data.Download!.Label).ToList(), SelectedIndex = 0, Height = 220 });
-            if (!sheet.Confirm(T[_vm.Config.Demo ? "Try" : "Waiting"]) || list.SelectedIndex < 0)
+            if (!sheet.Confirm(T["Waiting"]) || list.SelectedIndex < 0)
                 return;
             var entry = items[list.SelectedIndex].Data;
             await DownloadAsync(entry, ct);

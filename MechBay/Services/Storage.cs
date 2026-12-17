@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 namespace MechBay;
 
-/// <summary> Getrennte Datenbereiche für die Demo und jede ausgewählte Installation. </summary>
+/// <summary> Getrennte Datenbereiche für jede ausgewählte Installation. </summary>
 internal static class Storage
 {
     /// <summary> Lesbare JSON-Dateien mit einheitlichen Schlüsseln. </summary>
@@ -25,9 +25,8 @@ internal static class Storage
     public static bool HasKey => File.Exists(KeyPath);
 
     /// <summary> Stabile Kennung der Installation ohne Pfad im Dateinamen. </summary>
-    public static string Area(Settings settings, string home) => settings.Demo
-        ? Path.Combine(home, "Demo")
-        : Path.Combine(home, "Installations", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(settings.GameDirectory.ToUpperInvariant())))[..16]);
+    public static string Area(Settings settings, string home) =>
+        Path.Combine(home, "Installations", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(settings.GameDirectory.ToUpperInvariant())))[..16]);
 
     /// <summary> Fehlende Dateien liefern den Ausgangswert. Beschädigte Dateien werden nicht unbemerkt überschrieben. </summary>
     public static T Read<T>(string path, T initial) => !File.Exists(path) ? initial : JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options) ?? throw new InvalidDataException(path);

@@ -42,7 +42,7 @@ internal sealed record Row(Entry Data, Texts Text)
 }
 
 /// <summary> Koordiniert Einlesen, Zuordnungen und Aktualitätsprüfung ohne automatische Installation. </summary>
-internal sealed partial class MainViewModel(string? dataRoot = null) : ObservableObject
+internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexus = null) : ObservableObject
 {
     #region Fields
 
@@ -53,7 +53,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
     private Snapshot _snapshot = new("–", [], []);
     private List<Link> _links = [];
     private DownloadHistory? _downloads;
-    private string _key = "";
+    private Nexus? _api;
 
     [ObservableProperty] private Texts _text = new("de");
     [ObservableProperty] private string _message = "";
@@ -71,9 +71,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
     public string Mods { get; private set; } = "";
     public string GameVersion => _snapshot.GameVersion;
     public bool CanWrite { get; private set; }
-    public string Account => Text[Config.Demo || _key.Length == 0 ? "Offline" : "KeySaved"];
-    public string Mode => Text[Config.Demo ? "Sample" : CanWrite ? "Unlock" : "ReadOnly"];
-    public string Title => Config.Demo ? "Immersive BattleTech" : Text["LocalProfile"];
+    public string Title => Text["LocalProfile"];
     public string Summary => $"{Rows.Count} Mods     ·     {Rows.Count(r => r.Data.Local?.Enabled == true)} {Text["active"]}     ·     {Rows.Count(r => r.Data.State == "Update")} {(Rows.Count(r => r.Data.State == "Update") == 1 ? "Update" : "Updates")}";
     public string Search { get; set; } = "";
     public int Filter { get; set; }
@@ -84,7 +82,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
     }) && (r.Data.Name.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase) || r.Data.Folder.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase)));
 
     public IEnumerable<Row> Queue => Rows.Where(r => r.Data.Download != null && r.Data.State is "Update" or "Missing" or "Pending" or "Verify");
-    private Nexus Api => new(_client, _key);
+    private Nexus Api => _api ?? throw new InvalidOperationException(Text["NoKey"]);
     private string LinkFile => Path.Combine(Area, "mods.json");
     private string CacheFile => Path.Combine(Area, "nexus-cache.json");
 
@@ -117,30 +115,27 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
         _links = updated;
     }
 
-    private void StoreCache()
-    {
-        if (!Config.Demo)
-            Storage.Write(CacheFile, _cache.Values.ToArray());
-    }
+    private void StoreCache() => Storage.Write(CacheFile, _cache.Values.ToArray());
 
-    /// <summary> Eine neue Sitzung beginnt außerhalb der Demo immer schreibgeschützt. </summary>
+    /// <summary> Die Freigabe für Änderungen am Spiel gilt nur bis zum Schließen der Anwendung. </summary>
     public void Open(Settings config, bool allowChanges)
     {
         string newArea = Storage.Area(config, _home);
-        string root = config.Demo ? Demo.Prepare(newArea) : config.GameDirectory;
-        if (!config.Demo && !Game.Exists(root))
+        string root = config.GameDirectory;
+        if (!Game.Exists(root))
             throw new DirectoryNotFoundException(Text["WrongPath"]);
 
         var snapshot = Game.Scan(Game.DirectoryFor(root));
-        var histories = config.Demo ? Demo.Catalog : Storage.Read<History[]>(Path.Combine(newArea, "nexus-cache.json"), []);
+        var histories = Storage.Read<History[]>(Path.Combine(newArea, "nexus-cache.json"), []);
         var links = Storage.Read<List<Link>>(Path.Combine(newArea, "mods.json"), []);
-        string key = config.Demo || _home != Storage.Home ? "" : Storage.ReadKey();
+        _api = nexus;
+        if (_api == null && _home == Storage.Home && Storage.ReadKey() is { Length: > 0 } key)
+            _api = new Nexus(_client, key);
         Config = config;
         _downloads = null;
         Text = new(config.Language);
         Mods = Game.DirectoryFor(root);
-        CanWrite = config.Demo || allowChanges;
-        _key = key;
+        CanWrite = allowChanges;
         _failed.Clear();
         _cache.Clear();
         foreach (var history in histories)
@@ -183,26 +178,15 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
     /// <summary> Nur ein bestätigter Download für die ausgewählte Release-ID gelangt ins temporäre Archiv. </summary>
     public async Task DownloadAsync(Nxm ticket, Release file, string path, CancellationToken token)
     {
-        if (Config.Demo || !CanWrite)
+        if (!CanWrite)
             throw new InvalidOperationException(Text["NoWrite"]);
         var progress = new Progress<long>(n => Message = $"{file.Name}    ·    {n / 1048576d:N1} / {file.Bytes / 1048576d:N1} MiB");
         await Api.DownloadAsync(ticket, file, path, progress, token);
         Downloads.Record(file, DateTimeOffset.UtcNow);
     }
 
-    public async Task<(string Title, List<History> Groups, DateTimeOffset? LastDownload)> LookupAsync(int id, CancellationToken token, bool includeLastDownload = false)
-    {
-        if (Config.Demo)
-        {
-            var groups = Demo.Catalog.Where(h => h.Latest?.ModId == id).ToList();
-            if (groups.Count == 0)
-                throw new InvalidOperationException(Text["DemoOnly"]);
-            return (id == 178 ? "Ultra Visual and Weather" : "Yet Another Mechlab", groups, includeLastDownload ? Demo.LastDownload(id) : null);
-        }
-        if (_key.Length == 0)
-            throw new InvalidOperationException(Text["NoKey"]);
-        return await Api.LookupAsync(id, token, includeLastDownload);
-    }
+    public Task<(string Title, List<History> Groups, DateTimeOffset? LastDownload)> LookupAsync(int id, CancellationToken token, bool includeLastDownload = false) =>
+        Api.LookupAsync(id, token, includeLastDownload);
 
     /// <summary> Bei unbekannter Ausgangsversion bleibt die Mod bis zur Bestätigung ungeprüft. </summary>
     public void Bind(Release file, History history, LocalMod? mod, bool installed)
@@ -237,12 +221,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
             Message = Text["NoLinks"];
             return;
         }
-        if (Config.Demo)
-        {
-            Message = Text["Sample"] + " · " + Summary;
-            return;
-        }
-        if (_key.Length == 0)
+        if (_api == null)
         {
             Message = Text["NoKey"];
             return;
@@ -295,7 +274,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null) : Observabl
     /// <summary> Merkt nur serverseitig wiedergefundene, exakte Dateiversionen vor. </summary>
     public async Task<int> PlanAsync(Profile profile, CancellationToken token)
     {
-        if (_key.Length == 0 && !Config.Demo)
+        if (_api == null)
             throw new InvalidOperationException(Text["NoKey"]);
 
         int missing = 0;
