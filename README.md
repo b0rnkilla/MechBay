@@ -40,13 +40,21 @@ MechBay verwendet eine übergebene `file_id` als Auswahlhilfe. Prüfe Hauptdatei
 
 Die Updateprüfung vergleicht die Reihenfolge der Dateiversionen innerhalb derselben Nexus-Dateireihe. Einträge mit unklarer Zuordnung oder fehlgeschlagener Abfrage sind gesondert gekennzeichnet. Die API von Nexus ist teilweise experimentell. Ein Update bestätigt keine Spiel- oder DLC-Kompatibilität. Bei externen Änderungen an einer verknüpften Mod die Zuordnung erneut überprüfen.
 
+### Nexus-Links in MechBay öffnen
+
+Für **Mod manager download** wählst du in den Einstellungen **nxm:// für MechBay aktivieren**. Ist bereits ein Programm eingetragen, zeigt MechBay dessen Namen an. **Nein** lässt alles unverändert. **Ja** registriert MechBay sofort für dein Windows-Konto und öffnet bei Bedarf die Windows-Standardapps. Wähle dort für **NXM** die App **MechBay** und bestätige die Auswahl. Der bisherige Anbieter bleibt registriert.
+
+Zurück in MechBay sollte **MechBay öffnet nxm://-Links** stehen. Über **Windows-Standardapps öffnen** kannst du die Auswahl nachholen. Sie gilt für alle Spiele und bleibt nach dem Schließen aktiv. MechBay verarbeitet nur die MW5-Datei, die du im offenen Downloadfenster ausgewählt hast.
+
+Ab Version 0.1.7 aktualisiert MechBay beim normalen Start seinen eigenen registrierten EXE-Pfad. Schließe bei einem Ordnerwechsel die alte Version und starte die neue einmal direkt. Über **nxm:// von MechBay lösen** entfernst du die MechBay-Registrierung. Wähle bei Bedarf anschließend in Windows eine andere Standard-App.
+
 ### Kostenlose Downloads
 
 **Vorgemerkt** bedeutet, dass eine konkrete Zieldatei in der Warteschlange steht. Die Zahl der Updates zählt nur Einträge im Status **Update**. Das Öffnen von **Downloads** startet keinen Download. Ohne Schreibfreigabe kannst du die Nexus-Seite aufrufen und mit dem Browser herunterladen. Das Archiv bleibt am Speicherort deines Browsers.
 
 1. Schließe Spiel und Load Order Configurator. Erlaube Änderungen nur, wenn du tatsächlich installieren willst.
 2. Öffne **Downloads**, wähle eine Datei und klicke auf **Download bestätigen**. Über **Auf Nexus öffnen** gelangst du zur Downloadseite.
-3. Lade das Archiv im Browser herunter und wähle es in MechBay aus. Alternativ kann MechBay in den Einstellungen auf Wunsch `nxm://` für das Windows-Benutzerkonto registrieren, falls das Protokoll frei ist. Diese Zuordnung gilt für alle Spiele und bleibt auch nach dem Schließen aktiv. Über **nxm:// von MechBay lösen** kannst du sie wieder entfernen. MechBay verarbeitet nur zum offenen Dialog passende MW5-Links. Lass den Dialog während **Mod manager download** offen. Eine bestehende Belegung durch Vortex oder andere Programme bleibt bestehen.
+3. Mit aktiver `nxm://`-Verknüpfung und Schreibfreigabe öffnet MechBay bei unterstützten Dateien die Dateiliste. Lass den MechBay-Dialog offen, klicke bei der gewünschten Version auf **Mod manager download** und bestätige die Übergabe an MechBay im Browser. Alternativ lädst du die Datei über **Manual download** herunter und wählst sie in MechBay über **Archiv auswählen** aus.
 4. MechBay entpackt das Archiv zunächst in einen temporären Ordner unter `MW5Mercs\.MechBay`. Kontrolliere Archiv, Dateiversion und Ziel. Erst nach **Installieren** übernimmt MechBay die Mod in `MW5Mercs\Mods`. Neue Mods werden deaktiviert installiert. Eine bestehende Installation behält ihre Priorität, Aktivierung und ihr Verzeichnis `Config`.
 
 Bei der Übernahme über `nxm://` liegt das Archiv nur vorübergehend unter `%LOCALAPPDATA%\MechBay\Installations`. MechBay entfernt diese temporäre Datei auch beim Abbrechen. Nach erfolgreicher Installation verschwindet die Vormerkung. Die neueste bekannte Version einer nicht fixierten Dateireihe erhält den Status **Aktuell**.

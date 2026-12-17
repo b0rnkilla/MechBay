@@ -80,6 +80,7 @@ internal static class TestGame
         string folder = version.GroupId switch
         {
             "4591" => "YetAnotherMechlab", "1781" => "UltraVisualAndWeatherV3", "1782" => "Cockpit_light", "1783" => "Better_AO",
+            "2561" => "CockpitGlass",
             _ => throw new InvalidDataException()
         };
         using (var stream = zip.CreateEntry(folder + "/mod.json").Open())

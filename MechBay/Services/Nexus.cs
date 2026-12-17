@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace MechBay;
 
 /// <summary> Nexus v3 trennt spielbezogene IDs von globalen IDs und Dateireihen. </summary>
-internal sealed class Nexus(HttpClient client, string key)
+internal sealed class Nexus(HttpClient client, string key, HttpClient? downloadClient = null)
 {
     private const string GAME = "mechwarrior5mercenaries";
     private const string API = "https://api.nexusmods.com/v3/";
@@ -33,7 +33,7 @@ internal sealed class Nexus(HttpClient client, string key)
             !(source.Host.EndsWith(".nexusmods.com", StringComparison.OrdinalIgnoreCase) || source.Host.EndsWith(".nexus-cdn.com", StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("Nexus CDN");
 
-        using var response = await _download.GetAsync(source, HttpCompletionOption.ResponseHeadersRead, token);
+        using var response = await (downloadClient ?? _download).GetAsync(source, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();
         if (file.Bytes <= 0 || file.Bytes > new DriveInfo(Path.GetPathRoot(path)!).AvailableFreeSpace || response.Content.Headers.ContentLength is long n && n != file.Bytes)
             throw new InvalidDataException("Archive size");

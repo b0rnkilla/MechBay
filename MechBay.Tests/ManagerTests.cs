@@ -422,6 +422,46 @@ public sealed class ManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task BrowserTicketDownloadsPendingCockpitGlassAndWaitsForInstall()
+    {
+        const string FOLDER = "CockpitGlass";
+        var file = new Release(256, "2561", "90006", 90006, "Cockpit Glass", "pre-0.99b", "main", 2);
+        byte[] zip = File.ReadAllBytes(TestGame.Package(_root, file));
+        file = file with { Bytes = zip.Length };
+        long expiry = DateTimeOffset.UtcNow.AddMinutes(2).ToUnixTimeSeconds();
+        using var client = new HttpClient(new FakeApi());
+        using var cdn = new HttpClient(new FakeDownload(zip));
+        var vm = new MainViewModel(_root, new Nexus(client, "test", cdn));
+        var settings = TestGame.CreateSettings(_root);
+        vm.Open(settings, false);
+        var original = Tree(vm.Mods);
+        vm.Bind(file, new History(file.GroupId, DateTimeOffset.UtcNow, [file]), vm.Find(FOLDER)!.Local, false);
+        var ticket = Nxm.Parse($"nxm://mechwarrior5mercenaries/mods/256/files/90006?key=test%2Bvalue&expires={expiry}");
+        Assert.NotNull(ticket);
+        string archive = Path.Combine(vm.Area, "test.download");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => vm.DownloadAsync(ticket, file, archive, default));
+        Assert.False(File.Exists(archive));
+
+        vm.Open(settings, true);
+        await vm.DownloadAsync(ticket, file, archive, default);
+        Assert.NotNull(vm.Downloads.Last(file));
+        Assert.Equal(zip, File.ReadAllBytes(archive));
+        using var stage = new Installer(vm.Mods, _ => false);
+        await stage.PrepareAsync(archive, file, null, default);
+        Assert.Equal(FOLDER, stage.Folder);
+        Assert.Equal(original, Tree(vm.Mods));
+        var entry = vm.Find(FOLDER)!;
+        Assert.Equal("Pending", entry.State);
+        string backup = vm.Install(stage, entry, file);
+        Assert.True(File.Exists(Path.Combine(backup, "Original", "mod.json")));
+        var updated = vm.Find(FOLDER)!;
+        Assert.Equal("Current", updated.State);
+        Assert.True(updated.Local!.Enabled);
+        Assert.Equal(entry.Local!.Order, updated.Local.Order);
+        Assert.DoesNotContain(vm.Queue, row => row.Data.Folder == FOLDER);
+    }
+
+    [Fact]
     public async Task InstallsWrappedArchiveAsDisabledNewMod()
     {
         var vm = new MainViewModel(_root);
@@ -478,6 +518,17 @@ public sealed class ManagerTests : IDisposable
         }
     }
 
+    /// <summary> Die Archivanforderung darf weder API-Key noch Browserfreigabe an den Dateiserver weiterreichen. </summary>
+    private sealed class FakeDownload(byte[] archive) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("https://test.nexus-cdn.com/archive", request.RequestUri!.AbsoluteUri);
+            Assert.False(request.Headers.Contains("apikey"));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) });
+        }
+    }
+
     private sealed class FakeApi(string? graphReply = null, HttpStatusCode graphStatus = HttpStatusCode.OK) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -498,8 +549,12 @@ public sealed class ManagerTests : IDisposable
                 return new HttpResponseMessage(graphStatus) { Content = new StringContent(graphReply, Encoding.UTF8, "application/json") };
             }
             Assert.Equal(HttpMethod.Get, request.Method);
+            if (request.RequestUri.AbsolutePath.EndsWith("/download-link"))
+                Assert.Matches(@"^\?key=test%2Bvalue&expires=\d+$", request.RequestUri.Query);
             string json = request.RequestUri.AbsolutePath switch
             {
+                "/v3/games/mechwarrior5mercenaries/mod-file-versions/90006/download-link" =>
+                    """{"data":{"links":[{"url":"https://test.nexus-cdn.com/archive"}]}}""",
                 "/v3/games/mechwarrior5mercenaries/mods/178" => """{"data":{"id":"888","game_id":"3099","name":"Example"}}""",
                 "/v3/mods/888/files" => """{"data":{"mod_files":[{"id":"11","is_active":true}]}}""",
                 "/v3/mod-files/11/versions" => """

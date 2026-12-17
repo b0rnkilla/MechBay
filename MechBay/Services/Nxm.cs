@@ -1,4 +1,3 @@
-using Microsoft.Win32;
 using System.IO.Pipes;
 using System.Net;
 using System.Text;
@@ -9,9 +8,7 @@ namespace MechBay;
 /// <summary> Freigabe vom Nexus-Browserfenster. Der zeitlich begrenzte Schlüssel bleibt ausschließlich im Speicher. </summary>
 internal sealed class Nxm
 {
-    private const string PATH = @"Software\Classes\nxm";
     private const string PIPE = "MechBay.MW5.Download";
-    private static readonly string _command = $"\"{Environment.ProcessPath}\" \"%1\"";
 
     public int ModId { get; private init; }
     public int FileId { get; private init; }
@@ -33,34 +30,6 @@ internal sealed class Nxm
             return null;
 
         return new() { ModId = mod, FileId = file, Expires = expiry, Key = key };
-    }
-
-    /// <summary> Registrierung nur auf Wunsch, ausschließlich im Benutzerkonto. Bestehende Handler bleiben erhalten. </summary>
-    public static bool Register()
-    {
-        using var current = Registry.ClassesRoot.OpenSubKey("nxm");
-        using var choice = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\nxm\UserChoice");
-        if (current != null || choice != null)
-            return false;
-
-        using var handler = Registry.CurrentUser.CreateSubKey(PATH);
-        handler.SetValue("", "URL:MechBay MW5 Mod Manager");
-        handler.SetValue("URL Protocol", "");
-        using var command = handler.CreateSubKey(@"shell\open\command");
-        command.SetValue("", _command);
-        return true;
-    }
-
-    public static bool Registered()
-    {
-        using var existing = Registry.CurrentUser.OpenSubKey(PATH + @"\shell\open\command");
-        return existing?.GetValue("") as string == _command;
-    }
-
-    public static void Unregister()
-    {
-        if (Registered())
-            Registry.CurrentUser.DeleteSubKeyTree(PATH, false);
     }
 
     /// <summary> Nur an eine laufende Instanz desselben Windows-Benutzerkontos weitergeben. </summary>

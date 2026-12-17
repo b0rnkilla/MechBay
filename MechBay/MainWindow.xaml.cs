@@ -189,18 +189,7 @@ public partial class MainWindow : Window
         write.Unchecked += (_, _) => ShowAccess();
         ShowAccess();
         if (!first)
-        {
-            var protocol = sheet.Add(new Button { Content = lang[Nxm.Registered() ? "DisconnectNxm" : "ConnectNxm"], HorizontalAlignment = HorizontalAlignment.Left });
-            protocol.Click += (_, _) => Guard(() =>
-            {
-                if (Nxm.Registered())
-                    Nxm.Unregister();
-                else if (MessageBox.Show(sheet, lang["NxmInfo"], "MechBay", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes && !Nxm.Register())
-                    MessageBox.Show(sheet, lang["NxmTaken"]);
-                protocol.Content = lang[Nxm.Registered() ? "DisconnectNxm" : "ConnectNxm"];
-            });
-            sheet.Note(lang["NxmHelp"]);
-        }
+            AddNxmControls(sheet, lang);
         var save = sheet.Action(lang["Save"], () => sheet.DialogResult = true, true);
         void Validate() => save.IsEnabled = Game.Exists(Game.RootFromInput(folder.Text));
         folder.TextChanged += (_, _) => Validate();
@@ -224,6 +213,53 @@ public partial class MainWindow : Window
         _vm.Open(config, write.IsChecked == true);
         RefreshLabels();
         ScheduleCheck();
+    }
+
+    /// <summary> Nach Rückkehr aus den Windows-Einstellungen die tatsächliche Auswahl erneut prüfen. </summary>
+    private void AddNxmControls(Sheet sheet, Texts lang)
+    {
+        var association = NxmAssociation.Windows;
+        var buttons = sheet.Add(new WrapPanel());
+        var connect = new Button { Margin = new(0, 0, 8, 0) };
+        var disconnect = new Button { Content = lang["DisconnectNxm"] };
+        buttons.Children.Add(connect);
+        buttons.Children.Add(disconnect);
+        var note = sheet.Note("");
+
+        void Refresh()
+        {
+            if (association.TryInspect() is not { } status)
+            {
+                connect.Visibility = disconnect.Visibility = Visibility.Collapsed;
+                note.Text = lang["NxmUnavailable"];
+                return;
+            }
+            connect.Visibility = ShowIf(!status.Active);
+            connect.Content = lang[status.Registered ? "ChooseNxm" : "ConnectNxm"];
+            disconnect.Visibility = ShowIf(status.Registered);
+            note.Text = lang[status.Active ? "NxmActive" : status.Registered ? "NxmChooseHelp" : "NxmHelp"];
+        }
+
+        connect.Click += (_, _) => Guard(() =>
+        {
+            association.Connect(status =>
+            {
+                var prompt = new Sheet(sheet, lang["NxmTitle"], lang["No"], 565);
+                prompt.Note(status.Handler == null ? lang["NxmInfo"] : string.Format(lang["NxmTaken"], status.Handler));
+                prompt.Note(lang["NxmScope"]);
+                prompt.Action(lang["Yes"], () => prompt.DialogResult = true, true);
+                return prompt.ShowDialog() == true;
+            }, Browse);
+            Refresh();
+        });
+        disconnect.Click += (_, _) => Guard(() =>
+        {
+            if (MessageBox.Show(sheet, lang["NxmRemove"], "MechBay", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                association.Unregister();
+            Refresh();
+        });
+        sheet.Activated += (_, _) => Refresh();
+        Refresh();
     }
 
     private void ScheduleCheck()
@@ -336,14 +372,14 @@ public partial class MainWindow : Window
         Nxm? ticket = null;
         var prompt = new Sheet(this, release.Name, T["Cancel"]);
         prompt.Note(release.Label);
-        prompt.Note(T["QueueInfo"]);
+        bool manager = _vm.CanWrite && release.SupportsManager && NxmAssociation.Windows.TryInspect()?.Active == true;
+        var info = prompt.Note(T[manager ? "NxmWait" : "ManualDownload"]);
         if (!_vm.CanWrite)
             prompt.Note(T["NoWrite"]);
-        prompt.Action(T["Browser"], () => Guard(() => Browse(release.Url)));
-        prompt.Action(T["Archive"], () => prompt.DialogResult = true, true).IsEnabled = _vm.CanWrite;
-        if (Nxm.Registered() && release.SupportsManager && _vm.CanWrite)
+        prompt.Action(T["Browser"], () => Guard(() => Browse(manager ? Nexus.FilesPage(release.ModId) : release.Url)), manager);
+        prompt.Action(T["Archive"], () => prompt.DialogResult = true, !manager).IsEnabled = _vm.CanWrite;
+        if (manager)
         {
-            var info = prompt.Note(T["NxmWait"]);
             _accept = value =>
             {
                 if (value.FileId != release.FileId || value.ModId != release.ModId)
@@ -496,6 +532,8 @@ public partial class MainWindow : Window
         var settings = new Settings();
         try
         {
+            if (Environment.GetCommandLineArgs().Length == 1)
+                Guard(NxmAssociation.Windows.RefreshPath);
             settings = Storage.Read(Path.Combine(Storage.Home, "settings.json"), settings);
             if (!Game.Exists(settings.GameDirectory))
             {
