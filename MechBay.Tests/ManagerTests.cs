@@ -587,6 +587,146 @@ public sealed class ManagerTests : IDisposable
         Assert.Equal("Current", row.State);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task ProfileInstallationRestoresOnlyTheRequestedMod(bool missing, bool sameGame)
+    {
+        const string FOLDER = "Better_AO";
+        var settings = TestGame.CreateSettings(_root);
+        var archive = TestGame.Package(_root, TestGame.Catalog[3].Latest!);
+        using var client = new HttpClient(new FakeApi(latestBytes: new FileInfo(archive).Length));
+        var vm = new MainViewModel(_root, new Nexus(client, "test"));
+        vm.Open(settings, false);
+        var file = new Release(178, "11", "22", 14698, "A", "beta", "optional", 2);
+        var item = new ProfileItem(FOLDER, "Better AO", 25, file, null, false);
+        vm.Bind(file, new("11", DateTimeOffset.UtcNow, [file]), vm.Find(FOLDER)!.Local, true);
+        if (missing)
+            Directory.Move(Path.Combine(vm.Mods, FOLDER), Path.Combine(_root, "held"));
+        else
+            Storage.Write(Path.Combine(vm.Mods, FOLDER, "mod.json"), new { displayName = "Better AO", version = "0.9" });
+        vm.Open(settings, false);
+        var before = Tree(vm.Mods);
+        Assert.Equal(missing ? "Missing" : "Different", Profiles.Compare(item, vm.Find(FOLDER)));
+        var profile = new Profile(1, "Coop", sameGame ? vm.GameVersion : "other", [item]);
+        Assert.Equal(0, await vm.PlanAsync(profile, default));
+        Assert.Equal(before, Tree(vm.Mods));
+
+        vm.Open(settings, true);
+        var entry = vm.Find(FOLDER)!;
+        Assert.Equal("Pending", entry.State);
+        if (missing)
+            Assert.Equal("25", entry.Priority);
+        Assert.False(entry.Source!.Pinned);
+        using var stage = new Installer(vm.Mods, _ => false);
+        await stage.PrepareAsync(archive, entry.Download!, null, default);
+        await vm.InstallAsync(stage, entry, entry.Download!);
+        vm.Open(settings, false);
+        var result = vm.Find(FOLDER)!;
+        Assert.Equal("Current", result.State);
+        Assert.Null(result.Source!.Placement);
+        Assert.False(result.Source.Pinned);
+        Assert.Equal(sameGame, result.Local!.Enabled);
+        Assert.Equal(sameGame ? 25 : 5, result.Local.Order);
+        Assert.Equal(sameGame ? 5d : (double?)null, result.Local.OriginalOrder);
+        Assert.Equal(result.Local.Order, Storage.Object(Path.Combine(vm.Mods, FOLDER, "mod.json"))["defaultLoadOrder"]!.GetValue<double>());
+        Assert.Equal(sameGame ? "Match" : "Order", Profiles.Compare(item, result));
+        Assert.True(vm.Find("CockpitGlass")!.Local!.Enabled);
+        Assert.Equal(18, vm.Find("CockpitGlass")!.Local!.Order);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartupChecksLocalCockpitVersionBeforeTrustingCachedRelease(bool legacy)
+    {
+        var settings = TestGame.CreateSettings(_root);
+        using var client = new HttpClient(new FakeApi(cockpit: true));
+        var api = new Nexus(client, "test");
+        var vm = new MainViewModel(_root, api);
+        vm.Open(settings, false);
+        var history = await api.VersionsAsync(178, "11", default);
+        var latest = history.Latest!;
+        const string FOLDER = "CockpitGlass";
+        string manifest = Path.Combine(vm.Mods, FOLDER, "mod.json");
+        var mod = Storage.Object(manifest);
+        mod["version"] = latest.Version;
+        Storage.Write(manifest, mod);
+        vm.Refresh();
+        vm.Bind(latest, history, vm.Find(FOLDER)!.Local, true);
+        var original = vm.Find(FOLDER)!;
+        vm.SetLink(FOLDER, original.Source! with { Stamp = legacy ? null : original.Source.Stamp, Digest = new string('A', 64) });
+        var item = Profiles.Create("Coop", vm.GameVersion, [vm.Find(FOLDER)!]).Mods.Single();
+        mod["version"] = "0.96c";
+        Storage.Write(manifest, mod);
+        vm.Open(settings, false);
+        Assert.Equal("Update", vm.Find(FOLDER)!.State);
+        await vm.CheckAsync(default);
+        var changed = vm.Find(FOLDER)!;
+        Assert.Equal("Update", changed.State);
+        Assert.Equal(latest, changed.Download);
+        Assert.Equal("Different", Profiles.Compare(item, changed));
+        var export = Profiles.Create("Coop", vm.GameVersion, [changed]).Mods.Single();
+        Assert.Null(export.File);
+        Assert.Null(export.Digest);
+        Assert.Equal(0, await vm.PlanAsync(new(1, "Coop", vm.GameVersion, [item]), default));
+        Assert.Equal("Pending", vm.Find(FOLDER)!.State);
+    }
+
+    [Fact]
+    public void ChangedBuildInvalidatesConfirmationWithoutGuessingAnUpdate()
+    {
+        var settings = TestGame.CreateSettings(_root);
+        var vm = new MainViewModel(_root);
+        vm.Open(settings, false);
+        var history = TestGame.Catalog[3];
+        const string FOLDER = "Better_AO";
+        vm.Bind(history.Latest!, history, vm.Find(FOLDER)!.Local, true);
+        vm.Open(settings, false);
+        Assert.Equal("Current", vm.Find(FOLDER)!.State);
+        var path = Path.Combine(vm.Mods, FOLDER, "mod.json");
+        var mod = Storage.Object(path);
+        mod["buildNumber"] = 42;
+        Storage.Write(path, mod);
+        vm.Open(settings, false);
+        Assert.Equal("Verify", vm.Find(FOLDER)!.State);
+        Assert.Null(vm.Find(FOLDER)!.Installed);
+    }
+
+    [Fact]
+    public void OlderFileIsNotPinnedAndOnlyExplicitPinSurvivesRestart()
+    {
+        var vm = new MainViewModel(_root);
+        var settings = TestGame.CreateSettings(_root);
+        vm.Open(settings, false);
+        var history = TestGame.Catalog[0];
+        const string FOLDER = "YetAnotherMechlab";
+        vm.Bind(history.Versions[1], history, vm.Find(FOLDER)!.Local, true);
+        Assert.Equal("Update", vm.Find(FOLDER)!.State);
+        vm.SetLink(FOLDER, vm.Find(FOLDER)!.Source! with { Pinned = true });
+        vm.Open(settings, false);
+        Assert.Equal("Pinned", vm.Find(FOLDER)!.State);
+        Assert.Equal(history.Versions[1], vm.Find(FOLDER)!.Download);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LegacyPinIsOnlyClearedWhenPreviousQueueProvesAutomaticPin(bool automatic)
+    {
+        var settings = TestGame.CreateSettings(_root);
+        var vm = new MainViewModel(_root);
+        var release = TestGame.Catalog[3].Latest!;
+        var link = new Link("Better_AO", release.ModId, release.GroupId, release.Name, release, Pinned: true);
+        string file = Path.Combine(Storage.Area(settings, _root), "mods.json");
+        Storage.Write(file, new[] { automatic ? link with { Installed = null, Target = release } : link with { Pinned = false } });
+        Storage.Write(file, new[] { link });
+        vm.Open(settings, false);
+        vm.Open(settings, false);
+        Assert.Equal(automatic ? "Current" : "Pinned", vm.Find(link.Folder)!.State);
+    }
+
     [Fact]
     public async Task ProfilePlansExactOldFileAndVerifiesChecksum()
     {
@@ -599,7 +739,8 @@ public sealed class ManagerTests : IDisposable
         var entry = vm.Find(item.Folder)!;
         Assert.Equal(item.Digest, entry.Source!.ExpectedDigest);
         Assert.Equal(item.File, entry.Download);
-        Assert.True(entry.Source.Pinned);
+        Assert.False(entry.Source.Pinned);
+        Assert.Equal(27, entry.ProfileOrder(vm.GameVersion));
         var unavailable = item with { File = item.File! with { FileId = 999 } };
         Assert.Equal(1, await vm.PlanAsync(new(1, "Test", "1.16.405", [unavailable]), default));
     }
@@ -630,7 +771,8 @@ public sealed class ManagerTests : IDisposable
         }
     }
 
-    internal sealed class FakeApi(string? graphReply = null, HttpStatusCode graphStatus = HttpStatusCode.OK) : HttpMessageHandler
+    internal sealed class FakeApi(string? graphReply = null, HttpStatusCode graphStatus = HttpStatusCode.OK,
+        long latestBytes = 6, bool cockpit = false) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -667,6 +809,9 @@ public sealed class ManagerTests : IDisposable
                     """,
                 _ => throw new InvalidDataException()
             };
+            json = json.Replace("\"size_in_bytes\":6", $"\"size_in_bytes\":{latestBytes}");
+            if (cockpit)
+                json = json.Replace("alpha", "0.96c").Replace("beta", "pre-0.99b");
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         }
     }

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -78,7 +79,7 @@ public partial class MainWindow : Window
         Action.Content = T[entry.Local?.Workshop == true ? "Workshop" : entry.Source == null ? "Mapping" :
             entry.Download == null ? "Check" : "Queue"];
         Pin.Content = T[entry.Source?.Pinned == true ? "Unpin" : "Pin"];
-        Pin.Visibility = ShowIf(entry.Source is { Installed: not null, Target: null });
+        Pin.Visibility = ShowIf(entry.Installed != null && entry.Source?.Target == null);
         Unlink.Visibility = ShowIf(entry.Source != null);
         Rebind.Visibility = ShowIf(entry.Source != null && entry.Local != null);
         Activation.Visibility = ShowIf(entry.Local is { Workshop: false } && _vm.CanWrite);
@@ -453,12 +454,37 @@ public partial class MainWindow : Window
         _vm.Refresh();
     }
 
+    /// <summary> Status, Modname, Version und Priorität im Profilvergleich bündig ausrichten. </summary>
+    internal DockPanel ProfileRow(string state, string name, string version, double order)
+    {
+        var row = new DockPanel();
+        var color = state switch
+        {
+            "Match" => Color.FromRgb(118, 216, 172),
+            "Missing" => Color.FromRgb(255, 137, 128),
+            _ => Color.FromRgb(255, 209, 102)
+        };
+        row.Children.Add(new TextBlock
+        {
+            Text = T[state], Width = 186, Foreground = new SolidColorBrush(color),
+            FontWeight = state == "Match" ? FontWeights.Normal : FontWeights.Bold
+        });
+        var priority = new TextBlock { Text = $"LO {order:0.##}", Width = 72, TextAlignment = TextAlignment.Right };
+        DockPanel.SetDock(priority, Dock.Right);
+        row.Children.Add(priority);
+        var label = new TextBlock { Text = version, ToolTip = version, Width = 142, TextTrimming = TextTrimming.CharacterEllipsis };
+        DockPanel.SetDock(label, Dock.Right);
+        row.Children.Add(label);
+        row.Children.Add(new TextBlock { Text = name, ToolTip = name, Margin = new(0, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+        return row;
+    }
+
     private async Task ProfilesAsync(CancellationToken token)
     {
         var sheet = new Sheet(this, T["Profiles"], T["Close"]);
         sheet.Note(T["ProfileIntro"]);
         var name = sheet.Add(new TextBox { Text = _vm.Title }, T["ProfileName"]);
-        int unresolved = _vm.Rows.Count(r => r.Data.Local?.Enabled == true && r.Data.Source?.Installed == null);
+        int unresolved = _vm.Rows.Count(r => r.Data.Local?.Enabled == true && r.Data.Installed == null);
         sheet.Note($"{T["Unresolved"]} · {unresolved}");
         bool import = false;
         sheet.Action(T["Export"], () => sheet.DialogResult = true);
@@ -484,14 +510,15 @@ public partial class MainWindow : Window
         var profile = Profiles.Load(open.FileName);
         var comparison = new Sheet(this, T["Compare"], T["Close"], 780);
         comparison.Note($"{profile.Name}   ·   {T["GameVersion"]}   {_vm.GameVersion} / {profile.GameVersion}");
-        var differences = new List<string>();
+        var differences = new List<DockPanel>();
         var changes = new List<LocalMod>();
-        bool applicable = _vm.CanWrite && profile.Mods.Length > 0 && profile.GameVersion == _vm.GameVersion;
+        bool sameGame = profile.GameVersion == _vm.GameVersion && _vm.GameVersion != "–";
+        bool applicable = _vm.CanWrite && profile.Mods.Length > 0 && sameGame;
         foreach (var item in profile.Mods)
         {
             var present = _vm.Find(item.Folder);
             string state = Profiles.Compare(item, present);
-            differences.Add($"{T[state]}   ·   {item.Name}   ·   {item.File?.Version ?? "–"}    LO {item.Order}");
+            differences.Add(ProfileRow(state, item.Name, item.File?.Version ?? "–", item.Order));
             if (state == "Order" && present?.Local != null)
                 changes.Add(present.Local with { Enabled = true, Order = item.Order });
             else if (state != "Match")
@@ -499,11 +526,11 @@ public partial class MainWindow : Window
         }
         foreach (var row in _vm.Rows.Where(r => r.Data.Local?.Enabled == true && !profile.Mods.Any(m => m.Folder.Equals(r.Data.Folder, StringComparison.OrdinalIgnoreCase))))
         {
-            differences.Add($"{T["Extra"]}   ·   {row.Data.Name}");
+            differences.Add(ProfileRow("Extra", row.Data.Name, row.LocalVersion, row.Data.Local!.Order));
             changes.Add(row.Data.Local! with { Enabled = false });
         }
         comparison.Add(new ListBox { ItemsSource = differences, Height = 290 });
-        comparison.Note(T["ProfilePlan"]);
+        comparison.Note(T[sameGame ? "ProfilePlan" : "ProfileMismatch"]);
         bool apply = false;
         comparison.Action(T["ProfilesStage"], () => comparison.DialogResult = true);
         comparison.Action(T["ApplyOrder"], () => { apply = true; comparison.DialogResult = true; }, true).IsEnabled = applicable && changes.Count > 0;

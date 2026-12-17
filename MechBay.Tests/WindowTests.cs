@@ -53,6 +53,7 @@ public sealed class WindowTests
                     Assert.False(window.ModList.AllowDrop);
                     Render(visual, language, w, h);
                     CheckDialogs(vm, window, language);
+                    CheckProfile(window, vm.Text, language);
                 }
                 CheckTable(window, vm, visual);
                 CheckTransfers(window, temp.FullName);
@@ -258,6 +259,30 @@ public sealed class WindowTests
         Assert.Empty(MainWindow.CreateNexusInput(null).Text);
         Assert.Equal(Nexus.Page(1009), MainWindow.CreateNexusInput(vm.Find("MechWarriorVR")).Text);
         Assert.Equal(Nexus.Page(459), MainWindow.CreateNexusInput(vm.Find("YetAnotherMechlab")).Text);
+    }
+
+    private static void CheckProfile(MainWindow owner, Texts text, string language)
+    {
+        var list = new ListBox();
+        foreach (var (state, name, version, order, color) in new[]
+        {
+            ("Match", "vonMissions", "9.1", 26, "#FF76D8AC"),
+            ("Missing", "Better_AO", "1.1", 25, "#FFFF8980"),
+            ("Order", "ColorHeatGaugeAlternative", "1.0", 24, "#FFFFD166"),
+            ("Different", "Cockpit Glass", "pre-0.99b", 23, "#FFFFD166")
+        })
+        {
+            var row = owner.ProfileRow(state, name, version, order);
+            var label = (TextBlock)row.Children[0];
+            Assert.Equal(text[state], label.Text);
+            Assert.Equal(color, label.Foreground.ToString());
+            Assert.Equal(state == "Match" ? FontWeights.Normal : FontWeights.Bold, label.FontWeight);
+            list.Items.Add(row);
+        }
+        list.Measure(new(718, 180));
+        list.Arrange(new Rect(0, 0, 718, 180));
+        list.UpdateLayout();
+        Render(list, "profile-" + language, 718, 180);
     }
 
     private static void CheckDialogs(MainViewModel vm, Window owner, string language)

@@ -124,7 +124,12 @@ internal partial class DownloadWindow : Window
             preparing = false;
 
             Phase.Text = T["Confirm"];
-            Note(Description, $"{installer.Name}   ·   {installer.Folder}");
+            string description = $"{installer.Name}   ·   {installer.Folder}";
+            if (_entry.ProfileOrder(_vm.GameVersion) is { } order)
+                description += "\n" + string.Format(T["ProfileInstall"], order);
+            else if (_entry.Source?.Placement != null)
+                description += "\n" + T["ProfileMismatch"];
+            Note(Description, description);
             Note(Advice, T["Sure"] + "\n" + T["Readme"]);
             Install.Visibility = Visibility.Visible;
             await _confirmed.Task.WaitAsync(token);

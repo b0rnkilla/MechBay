@@ -42,7 +42,7 @@ internal sealed class Texts(string language)
 internal sealed record Row(Entry Data, Texts Text, bool PriorityChanged = false)
 {
     public string Label => Text[Data.State];
-    public string LocalVersion => Data.Source?.Installed?.Version ?? Data.Version;
+    public string LocalVersion => Data.Installed?.Version ?? Data.Version;
     public string OriginalOrder => Data.Local?.OriginalOrder?.ToString("0", CultureInfo.InvariantCulture) ?? "–";
     public string Size => Text.FileSize(Data.Local?.Bytes);
     public string FolderName => Data.Local?.Folder ?? "–";
@@ -135,7 +135,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
             entries.Add(new(null, link, _cache.GetValueOrDefault(link.GroupId), _failed.Contains(link.GroupId)));
 
         var changed = Changes().Select(m => m.Folder).ToHashSet();
-        Rows = entries.OrderByDescending(e => e.Local?.Order ?? double.MaxValue).Select(e => new Row(e, Text, changed.Contains(e.Folder))).ToList();
+        Rows = entries.OrderByDescending(e => e.Order ?? double.MaxValue).Select(e => new Row(e, Text, changed.Contains(e.Folder))).ToList();
         OnPropertyChanged(nameof(Visible));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(GameVersion));
@@ -181,11 +181,47 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
             _cache[history.GroupId] = history;
         _links = links;
         _snapshot = snapshot;
+        UpgradeLinks();
         Search = "";
         Filter = 0;
         Rebuild();
         Storage.Write(Path.Combine(_home, "settings.json"), config);
         OnPropertyChanged(string.Empty);
+    }
+
+    /// <summary> Alte Zuordnungen einmalig ergänzen. Nur nachweislich automatisch gesetzte Fixierungen entfernen. </summary>
+    private void UpgradeLinks()
+    {
+        if (!_links.Any(l => l.Stamp == null && (l.Installed != null || l.Pinned)))
+            return;
+
+        Link[] previous = [];
+        if (_links.Any(l => l.Pinned && l.Stamp == null && l.Installed != null))
+        {
+            try { previous = Storage.Read<Link[]>(LinkFile + ".bak", []); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+            {
+                // Ohne Nachweis bleibt eine möglicherweise manuelle Fixierung erhalten.
+            }
+        }
+
+        var updated = _links.ToList();
+        for (int i = 0; i < updated.Count; i++)
+        {
+            var link = updated[i];
+            if (link.Stamp != null)
+                continue;
+            bool automatic = link.Pinned && (link.Target != null || previous.Any(old => old.Pinned &&
+                old.Folder == link.Folder && old.Target != null && old.Target.VersionId == link.Installed?.VersionId &&
+                old.GroupId == link.GroupId && old.ModId == link.ModId));
+            var local = _snapshot.Mods.Find(m => m.Folder.Equals(link.Folder, StringComparison.OrdinalIgnoreCase));
+            var entry = new Entry(local, link, _cache.GetValueOrDefault(link.GroupId));
+            if (local is { Workshop: false } && entry.Installed != null)
+                link = link with { Stamp = new(local.Version, local.Build) };
+            updated[i] = automatic ? link with { Pinned = false } : link;
+        }
+        if (!_links.SequenceEqual(updated))
+            SaveLinks(updated);
     }
 
     /// <summary> Umschalten erfordert keine erneute Anmeldung. </summary>
@@ -266,7 +302,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
             throw new InvalidOperationException(Text["Duplicate"]);
 
         var link = new Link(folder, file.ModId, file.GroupId, file.Name, installed ? file : null,
-            installed ? null : file, history.Latest?.VersionId != file.VersionId);
+            installed ? null : file, Stamp: installed && mod != null ? new(mod.Version, mod.Build) : null);
         _cache[file.GroupId] = history;
         _failed.Remove(file.GroupId);
         StoreCache();
@@ -331,14 +367,22 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
         if (!CanWrite)
             throw new InvalidOperationException(Text["NoWrite"]);
         if (entry.Source == null || entry.Source.GroupId != file.GroupId || entry.Source.ModId != file.ModId ||
-            (entry.Local == null && entry.Folder != $"Nexus-{file.ModId}-{file.GroupId}" && entry.Folder != prepared.Folder))
+            (entry.Source.Target is { } target && (target.VersionId != file.VersionId || target.FileId != file.FileId)) ||
+            (entry.Local == null && (entry.Source.Placement != null || entry.Folder != $"Nexus-{file.ModId}-{file.GroupId}") &&
+                !entry.Folder.Equals(prepared.Folder, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException(Text["WrongArchive"]);
 
-        var next = _links.Where(l => l.Folder != entry.Folder).ToList();
+        var next = _links.Where(l => !l.Folder.Equals(entry.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
         if (next.Any(l => l.Folder.Equals(prepared.Folder, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException(Text["Duplicate"]);
-        next.Add(entry.Source with { Folder = prepared.Folder, Installed = file, Target = null, Digest = prepared.Digest, ExpectedDigest = null });
-        string backup = await Task.Run(() => prepared.Commit(entry.Local, () => Storage.Write(LinkFile, next)));
+        next.Add(entry.Source with
+        {
+            Folder = prepared.Folder, Installed = file, Target = null, Digest = prepared.Digest,
+            ExpectedDigest = null, Placement = null, Stamp = prepared.Stamp,
+            Pinned = entry.Source.Pinned && entry.Source.Installed?.VersionId == file.VersionId
+        });
+        double? order = entry.ProfileOrder(GameVersion);
+        string backup = await Task.Run(() => prepared.Commit(entry.Local, () => Storage.Write(LinkFile, next), order));
         _links = next;
         _snapshot = await Task.Run(() => Game.Scan(Mods));
         Rebuild(prepared.Folder);
@@ -359,7 +403,7 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
             if (Profiles.Compare(item, present) is "Match" or "Order")
                 continue;
             if (item.File is not { } target || item.Workshop || present?.Local?.Workshop == true ||
-                next.Any(l => l.GroupId == target.GroupId && l.Folder != item.Folder))
+                next.Any(l => l.GroupId == target.GroupId && !l.Folder.Equals(item.Folder, StringComparison.OrdinalIgnoreCase)))
             {
                 missing++;
                 continue;
@@ -374,8 +418,13 @@ internal sealed partial class MainViewModel(string? dataRoot = null, Nexus? nexu
                 continue;
             }
             _cache[history.GroupId] = history;
-            next.RemoveAll(l => l.Folder == item.Folder);
-            next.Add(new(item.Folder, real.ModId, real.GroupId, real.Name, present?.Source?.Installed, real, true, present?.Source?.Digest, item.Digest));
+            _failed.Remove(history.GroupId);
+            next.RemoveAll(l => l.Folder.Equals(item.Folder, StringComparison.OrdinalIgnoreCase));
+            var installed = present?.Installed;
+            next.Add(new(present?.Local?.Folder ?? item.Folder, real.ModId, real.GroupId, real.Name, installed, real,
+                Pinned: installed?.VersionId == real.VersionId && present?.Source?.Pinned == true,
+                Digest: installed == null ? null : present?.Source?.Digest, ExpectedDigest: item.Digest,
+                Stamp: present?.Source?.Stamp, Placement: new(item.Order, profile.GameVersion)));
         }
         StoreCache();
         SaveLinks(next);

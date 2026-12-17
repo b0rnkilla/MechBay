@@ -52,7 +52,7 @@ MechBay verwendet eine übergebene `file_id` als Auswahlhilfe. Prüfe Hauptdatei
 
 Beim Start und beim Übernehmen der Einstellungen liest MechBay die lokalen Mods im Hintergrund ein. Ist die automatische Prüfung aktiviert, fragt MechBay anschließend die verknüpften Dateireihen ab. Die mittige Anzeige nennt Fortschritt und Modname. In der Fußleiste stehen die letzte Übersicht und die Spielversion.
 
-Die Updateprüfung vergleicht die Reihenfolge der Dateiversionen innerhalb derselben Nexus-Dateireihe. Einträge mit unklarer Zuordnung oder fehlgeschlagener Abfrage sind gesondert gekennzeichnet. Die API von Nexus ist teilweise experimentell. Ein Update bestätigt keine Spiel- oder DLC-Kompatibilität. Bei externen Änderungen an einer verknüpften Mod die Zuordnung erneut überprüfen.
+Die Updateprüfung vergleicht die Reihenfolge der Dateiversionen innerhalb derselben Nexus-Dateireihe. Einträge mit unklarer Zuordnung oder fehlgeschlagener Abfrage sind gesondert gekennzeichnet. Die API von Nexus ist teilweise experimentell. Ein Update bestätigt keine Spiel- oder DLC-Kompatibilität. MechBay merkt sich beim Zuordnen und Installieren die lokale Version und Buildnummer aus `mod.json`. Ändert sich eine dieser Angaben, gilt die bisherige Datei als unbestätigt. Ist die lokale Version in der Nexus-Dateireihe eindeutig älter, erscheint ein Update. Bei unklarer Zuordnung erscheint **Zu prüfen**. Ein Austausch bei unveränderten Angaben ist so nicht erkennbar.
 
 ### Nexus-Links in MechBay öffnen
 
@@ -87,7 +87,11 @@ Bei einem Fehler während des Austauschs versucht MechBay, den ursprünglichen S
 
 ### Profile
 
-Eine `.mw5profile`-Datei enthält die aktive Modliste mit Prioritäten, verfügbaren Nexus-IDs und optionalen Archivprüfsummen. Sie enthält weder Zugangsdaten noch Archive. Der Import zeigt Abweichungen an. **Fehlende Dateien vormerken** sucht die konkreten Dateiversionen. Nach dem Installieren das Profil erneut vergleichen. Aktivierung und Prioritäten können erst übernommen werden, wenn die Versionen eindeutig zugeordnet und die Spielversionen gleich sind. Für fehlende, unbekannte oder Workshop-Dateien ist ein manueller Abgleich erforderlich. Modoptionen und Spielstände werden nicht synchronisiert.
+Eine `.mw5profile`-Datei enthält die aktive Modliste mit Prioritäten, verfügbaren Nexus-IDs und optionalen Archivprüfsummen. Sie enthält weder Zugangsdaten noch Archive. Im Profilvergleich sind identische Einträge grün, fehlende Mods rot und abweichende Versionen oder Prioritäten gelb markiert.
+
+**Fehlende Dateien vormerken** sucht für fehlende und abweichende Mods die genauen Profilversionen auf Nexus. Die Vormerkung bleibt beim Neustart erhalten. Bestätigst du die Installation bei übereinstimmender Spielversion, aktiviert MechBay die jeweilige Mod direkt mit der Priorität aus dem Profil. Weitere Mods bleiben unverändert. Nur **Version fixieren** legt eine dauerhafte Fixierung fest. Bei alten Fixierungen ohne eindeutigen Ursprung kannst du **Fixierung aufheben** wählen.
+
+**Aktive Mods und Loadorder übernehmen** gleicht die gesamte Liste ab und deaktiviert zusätzliche aktive Mods. Dafür müssen die Versionen eindeutig zugeordnet und die Spielversionen gleich sein. Unbekannte oder Workshop-Dateien musst du selbst abgleichen. Modoptionen und Spielstände werden nicht synchronisiert.
 
 ## Projekt und Tests
 

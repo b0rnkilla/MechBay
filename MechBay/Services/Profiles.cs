@@ -8,7 +8,7 @@ internal static class Profiles
     /// <summary> Die tatsächlich installierte und nicht die verfügbare Version exportieren. </summary>
     public static Profile Create(string name, string game, IEnumerable<Entry> rows) =>
         new(1, name, game, rows.Where(e => e.Local?.Enabled == true).Select(e =>
-            new ProfileItem(e.Folder, e.Name, e.Local!.Order, e.Source?.Installed, e.Source?.Digest, e.Local.Workshop)).ToArray());
+            new ProfileItem(e.Folder, e.Name, e.Local!.Order, e.Installed, e.Installed == null ? null : e.Source?.Digest, e.Local.Workshop)).ToArray());
 
     /// <summary> Untrusted Profildaten dürfen weder Pfade noch Download-Adressen vorgeben. </summary>
     public static Profile Load(string file)
@@ -39,9 +39,9 @@ internal static class Profiles
             return "Verify";
         if (present?.Local == null)
             return "Missing";
-        var file = present.Source?.Installed;
-        if (file == null || file.VersionId != desired.File.VersionId || file.GroupId != desired.File.GroupId || file.ModId != desired.File.ModId ||
-            desired.Digest != null && present.Source?.Digest != desired.Digest)
+        var file = present.Installed;
+        if (file == null || file.FileId != desired.File.FileId || file.VersionId != desired.File.VersionId || file.GroupId != desired.File.GroupId || file.ModId != desired.File.ModId ||
+            desired.Digest != null && !string.Equals(present.Source?.Digest, desired.Digest, StringComparison.OrdinalIgnoreCase))
             return "Different";
         if (!present.Local.Enabled || present.Local.Order != desired.Order)
             return "Order";

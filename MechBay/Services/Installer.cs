@@ -52,6 +52,8 @@ internal sealed class Installer : IDisposable
     public string Folder { get; private set; } = "";
     /// <summary> Tatsächliche Bezeichnung des Pakets aus dem Archiv. </summary>
     public string Name { get; private set; } = "";
+    /// <summary> Lokale Versionsangaben vor der Installation sichern. </summary>
+    public LocalStamp? Stamp { get; private set; }
     /// <summary> Archivprüfsumme für den Profilvergleich. </summary>
     public string Digest { get; private set; } = "";
     /// <summary> Vorbereitete Quelldateien. </summary>
@@ -127,7 +129,9 @@ internal sealed class Installer : IDisposable
             throw new InvalidDataException("ArchiveFolder");
         if (!Directory.Exists(Path.Combine(Source, "Paks")) || !Directory.EnumerateFiles(Path.Combine(Source, "Paks"), "*.pak", SearchOption.AllDirectories).Any())
             throw new InvalidDataException("MissingPak");
-        Name = Storage.Object(manifests[0])["displayName"]?.ToString() ?? throw new InvalidDataException("displayName");
+        var manifest = Storage.Object(manifests[0]);
+        Stamp = new(manifest["version"]?.ToString() ?? "–", manifest["buildNumber"]?.ToString() ?? "");
+        Name = manifest["displayName"]?.ToString() ?? throw new InvalidDataException("displayName");
     }
 
     private static bool IsRunning(string name)
@@ -216,7 +220,7 @@ internal sealed class Installer : IDisposable
     }
 
     /// <summary> Der alte Ordner bleibt als Sicherung erhalten. Bei einem Fehler wird auch die Modliste zurückgesetzt. </summary>
-    public string Commit(LocalMod? current, Action saveLinks)
+    public string Commit(LocalMod? current, Action saveLinks, double? profileOrder = null)
     {
         EnsureClosed();
         if (Name.Length == 0 || current?.Workshop == true || (current != null && !current.Folder.Equals(Folder, StringComparison.OrdinalIgnoreCase)))
@@ -246,12 +250,16 @@ internal sealed class Installer : IDisposable
                 throw new IOException("modlist.json");
             PreserveConfig(Path.Combine(destination, "Config"), Path.Combine(Source, "Config"));
             mod["locOriginalLoadOrder"] = prior["locOriginalLoadOrder"]?.DeepClone() ?? mod["defaultLoadOrder"]?.DeepClone();
-            mod["defaultLoadOrder"] = current.Order;
+        }
+        if ((profileOrder ?? current?.Order) is { } order)
+        {
+            mod["locOriginalLoadOrder"] ??= mod["defaultLoadOrder"]?.DeepClone() ?? 0;
+            mod["defaultLoadOrder"] = order;
             Storage.Write(manifest, mod, false);
         }
         var statuses = (doc["modStatus"] ??= new JsonObject()).AsObject();
         var status = (statuses[Folder] ??= new JsonObject()).AsObject();
-        status["bEnabled"] = current?.Enabled ?? false;
+        status["bEnabled"] = profileOrder.HasValue || current?.Enabled == true;
         status["defaultLoadOrder"] = mod["defaultLoadOrder"]?.DeepClone() ?? 0;
         var paths = new JsonArray();
         foreach (string pak in Directory.EnumerateFiles(Path.Combine(Source, "Paks"), "*.pak", SearchOption.AllDirectories))
