@@ -112,12 +112,23 @@ public sealed class WindowTests
         }
         var window = new MainWindow(vm);
         window.ConflictTab.IsChecked = true;
-        window.SelectPartner("Better_AO");
         var visual = (FrameworkElement)window.Content;
-        visual.Measure(new(1450, 900));
-        visual.Arrange(new Rect(0, 0, 1450, 900));
-        visual.UpdateLayout();
-        Render(visual, "readme", 1450, 900);
+        foreach (var (language, button, name) in new[]
+        {
+            ("de", window.GermanButton, "readme"),
+            ("en", window.BritishButton, "readme-en")
+        })
+        {
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.SelectPartner("Better_AO");
+            visual.Measure(new(1450, 900));
+            visual.Arrange(new Rect(0, 0, 1450, 900));
+            visual.UpdateLayout();
+            Assert.Equal(language, vm.Config.Language);
+            Assert.Contains(vm.Text["AllLost"], Labels(visual));
+            Assert.Contains(vm.Text["OffBadge"], Labels(visual));
+            Render(visual, name, 1450, 900);
+        }
         window.Close();
     }
 
